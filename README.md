@@ -1,6 +1,6 @@
-# Horarios universitarios con algoritmos genéticos
+# Horarios universitarios con algoritmos genéticos 🐈️
 
-Proyecto final de Fundamentos de IA: resolver el problema de horarios (*University Timetabling*) con un algoritmo genético en Python.
+Proyecto final de Fundamentos de IA: resolver el problema de horarios (*University Timetabling*) con algoritmos genéticos en Python.
 
 ## Estado del proyecto
 
