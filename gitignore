@@ -1,0 +1,13 @@
+# Entorno virtual (cada quien crea el suyo)
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Salidas generadas
+graficos/
+
+# Archivos temporales de Excel
+~$*.xlsx
