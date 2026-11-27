@@ -1,0 +1,8 @@
+# Reglas del archivo gitignore existente, con el nombre reconocido por Git.
+# Esto no deja de versionar los archivos venv que ya estaban en el repositorio.
+venv/
+.venv/
+__pycache__/
+*.pyc
+graficos/
+~$*.xlsx

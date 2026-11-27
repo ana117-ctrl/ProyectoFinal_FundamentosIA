@@ -7,7 +7,7 @@ Proyecto final de Fundamentos de IA: resolver el problema de horarios (*Universi
 | Módulo | Estado | Archivo |
 |---|---|---|
 | Datos y modelado en grafos (Persona 1) | Listo | `datos.py`, `diseno_cromosoma.md` |
-| Núcleo del algoritmo genético (Persona 2) | Pendiente | |
+| Núcleo del algoritmo genético (Oswaldo / Persona 2) | Implementado y probado | `ga.py`, `test_ga.py` |
 | Restricciones y fitness (Persona 3) | Pendiente | |
 | Ejecución y ajuste de parámetros (Persona 4) | Pendiente | |
 | Salida, validación y documentación (Persona 5) | Pendiente | |
@@ -76,6 +76,63 @@ pip install -r requirements.txt
 ```
 
 ## Cómo ejecutar
+
+### Núcleo del AG — Oswaldo
+
+Desde la carpeta del proyecto y con las dependencias instaladas:
+
+```bash
+python ga.py "Horarios EneAbr18.xlsx" --semilla 42 --poblacion 40 --generaciones 50
+python -m unittest test_ga -v
+```
+
+**El Excel actual no permite iniciar el AG**: Héctor Hugo tiene 12 horas sin
+bloque de disponibilidad confirmado. Se conserva esta incidencia. No se aplica
+automáticamente la posible equivalencia con «Raquel». `ga.py` carga en modo
+estricto y explica el error; los operadores se verifican con datos controlados.
+`--alias "DISPONIBILIDAD=MATRIZ"` sólo debe usarse con equivalencias confirmadas.
+
+`ga.py` reutiliza el cromosoma definido en `diseño_cromosoma.md`: un vector NumPy
+`int32`, con un índice de slot por sesión. Los profesores, grupos y materias se
+mantienen fijos, y cada hora conserva su posición. No se copia la representación
+distinta del proyecto anterior de backtracking.
+
+Incluye población inicial mixta (aleatoria y voraz), torneo, elitismo, cruce
+uniforme, mutación por movimiento e intercambio compatible, y reparación de
+dominios y choques mediante conflictos mínimos. Los operadores devuelven copias
+para no modificar padres ni compartir memoria. La semilla usa un generador local.
+
+```python
+from datos import cargar_problema
+from ga import AlgoritmoGenetico
+
+p = cargar_problema("Horarios EneAbr18.xlsx", estricto=True)
+ga = AlgoritmoGenetico(p, semilla=42)
+# Cuando Valeria entregue su función, se puede usar: ga.fitness = fitness
+r = ga.ejecutar(poblacion=40, generaciones=50, elitismo=2)
+print(r.fitness, r.conflictos, r.generaciones)
+if r.factible:
+    tabla = p.decodificar(r.mejor)
+```
+
+El fitness se **maximiza**. El de prueba es `-p.contar_conflictos(individuo)`:
+cero significa sin pares en conflicto, pero no certifica restricciones que no
+estén modeladas ni resuelve la materia sin profesor real. El fitness completo
+y sus pesos siguen pendientes de Valeria. La reparación es heurística y puede
+dejar choques; éstos siempre se informan en `r.conflictos`.
+
+Parámetros de `ejecutar`: `poblacion`, `generaciones`, `tasa_cruce` (por pareja),
+`tasa_mutacion` (por hijo), `elitismo`, `torneo`, `fraccion_heuristica` y `objetivo`.
+Sin objetivo se ejecutan todas las generaciones. La demo usa objetivo cero porque
+conoce el fitness de prueba. El resultado conserva el mejor individuo global y
+su historial de fitness acumulado (incluye la población inicial). El ajuste de
+parámetros, curvas, integración y exportación final quedan para las otras etapas.
+
+El archivo `.gitignore` activa las reglas que antes estaban en `gitignore`
+(sin punto). Los archivos del entorno que ya estaban versionados permanecen así;
+los nuevos paquetes locales y cachés se excluyen.
+
+### Carga y validación de datos
 
 Coloca el Excel en la carpeta del proyecto (o usa su ruta completa) y, con el entorno activo:
 
@@ -150,6 +207,8 @@ El detalle está en la sección 7 de [`diseno_cromosoma.md`](diseno_cromosoma.md
 ```
 .
 ├── datos.py              # lectura del Excel, validación, grafos y cromosoma
+├── ga.py                 # núcleo AG de Oswaldo y demo por consola
+├── test_ga.py            # pruebas de operadores, reparación y evolución
 ├── diseno_cromosoma.md   # documento de diseño
 ├── requirements.txt      # librerías necesarias
 ├── README.md
