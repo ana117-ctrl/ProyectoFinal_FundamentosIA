@@ -8,7 +8,7 @@ Proyecto final de Fundamentos de IA: resolver el problema de horarios (*Universi
 |---|---|---|
 | Datos y modelado en grafos (Persona 1) | Listo | `datos.py`, `diseno_cromosoma.md` |
 | Núcleo del algoritmo genético (Oswaldo / Persona 2) | Implementado y probado | `ga.py`, `test_ga.py` |
-| Restricciones y fitness (Persona 3) | Pendiente | |
+| Restricciones y fitness (Valeria / Persona 3) | Implementado y probado | `fitness.py`, `test_fitness.py` |
 | Ejecución y ajuste de parámetros (Persona 4) | Pendiente | |
 | Salida, validación y documentación (Persona 5) | Pendiente | |
 
@@ -108,17 +108,18 @@ from ga import AlgoritmoGenetico
 
 p = cargar_problema("Horarios EneAbr18.xlsx", estricto=True)
 ga = AlgoritmoGenetico(p, semilla=42)
-# Cuando Valeria entregue su función, se puede usar: ga.fitness = fitness
+# Fitness completo de Valeria (ver sección «Restricciones y fitness»):
+#   from fitness import crear_fitness; ga.fitness = crear_fitness(p)
 r = ga.ejecutar(poblacion=40, generaciones=50, elitismo=2)
 print(r.fitness, r.conflictos, r.generaciones)
 if r.factible:
     tabla = p.decodificar(r.mejor)
 ```
 
-El fitness se **maximiza**. El de prueba es `-p.contar_conflictos(individuo)`:
-cero significa sin pares en conflicto, pero no certifica restricciones que no
-estén modeladas ni resuelve la materia sin profesor real. El fitness completo
-y sus pesos siguen pendientes de Valeria. La reparación es heurística y puede
+El fitness se **maximiza**. El que trae `ga.py` por defecto es de prueba,
+`-p.contar_conflictos(individuo)`: cero significa sin pares en conflicto, pero no
+certifica restricciones que no estén modeladas ni resuelve la materia sin
+profesor real. El fitness completo, con pesos, es `fitness.py` (ver más abajo). La reparación es heurística y puede
 dejar choques; éstos siempre se informan en `r.conflictos`.
 
 Parámetros de `ejecutar`: `poblacion`, `generaciones`, `tasa_cruce` (por pareja),
@@ -131,6 +132,83 @@ parámetros, curvas, integración y exportación final quedan para las otras eta
 El archivo `.gitignore` activa las reglas que antes estaban en `gitignore`
 (sin punto). Los archivos del entorno que ya estaban versionados permanecen así;
 los nuevos paquetes locales y cachés se excluyen.
+
+### Restricciones y fitness — Valeria
+
+`fitness.py` evalúa un cromosoma con restricciones duras y blandas y devuelve
+el valor a **maximizar** (negativo de la penalización total). No modifica
+`ga.py`: se conecta con la interfaz que ya existe.
+
+```bash
+python -m unittest test_fitness -v      # pruebas del módulo
+python -m unittest test_ga test_fitness # todas las pruebas
+```
+
+```python
+from datos import cargar_problema
+from ga import AlgoritmoGenetico
+from fitness import crear_fitness, contar_violaciones
+
+p = cargar_problema("Horarios EneAbr18.xlsx", estricto=True)
+fitness = crear_fitness(p)            # fitness(individuo) -> float
+ga = AlgoritmoGenetico(p, semilla=42)
+ga.fitness = fitness
+r = ga.ejecutar(poblacion=40, generaciones=50)
+print(contar_violaciones(p, r.mejor))   # {"duras": {...}, "blandas": {...}, "no_evaluables": {...}}
+```
+
+| Tipo | Restricción | Clave en el diccionario | Peso |
+|---|---|---|---|
+| Dura | Profesor en dos grupos en el mismo slot | `profesor_doble` | 1000 por par |
+| Dura | Grupo con dos materias en el mismo slot | `grupo_doble` | 1000 por par |
+| Dura | Profesor fuera de su disponibilidad | `disponibilidad` | 1000 por sesión |
+| Dura | Horas semanales de la Matriz no cubiertas | `horas_incumplidas` | 1000 por hora |
+| Blanda | Huecos entre clases de un grupo en un día | `huecos` | 5 (en su peor caso) |
+| Blanda | Materia concentrada en un solo día | `distribucion` | 3 (en su peor caso) |
+| Blanda | Sesión fuera del turno del grupo | `turno` | 10 (en su peor caso) |
+
+**Criterio de los pesos.** Las duras se cuentan por violación (constantes
+`PESO_DURA_*`). Cada blanda se mide como fracción de su peor caso posible
+(0 = perfecto, 1 = lo peor) y se multiplica por su peso (`PESO_BLANDA_*`). Las
+tres blandas suman 18 como máximo, así que **una sola violación dura (1000)
+cuesta más que cualquier combinación de blandas**, sin importar el tamaño del
+problema. Para cambiar prioridades se editan las constantes al inicio de
+`fitness.py`.
+
+Funciones: `crear_fitness(p)` (la que se asigna al AG), `Evaluador` (precalcula y
+expone `contar_violaciones`, `penalizacion`, `fitness`, `es_factible`),
+`contar_violaciones(p, individuo)` (atajo de una vez), `auditar_horas(p)` y
+`auditar_libro(ruta)` (compara los totales del libro con lo verificable).
+
+**Qué evalúa y qué no (supuestos).**
+
+- **Disponibilidad** = la de `datos.py` (verde = disponible; blanco y rojo = no
+  disponible; celda con clase ya dibujada = disponible). Sigue pendiente de confirmar.
+- **Héctor Hugo Avilés Arriaga** no tiene bloque confirmado: no se le inventa
+  disponibilidad ni se asume la equivalencia con «Raquel». Por defecto
+  (`estricto=True`) `crear_fitness` lanza `ValueError` con su nombre; con
+  `estricto=False` sus sesiones salen en `no_evaluables` y no suman penalización.
+  Además, `ga.py` ya rechaza el Excel actual por ese error de datos.
+- **Sesiones sin profesor** (Habilidades del Pensamiento, ITI 4-1, 4 h): sólo
+  cuentan para las restricciones del grupo; salen en `no_evaluables`.
+- **Inglés** no se programa (la matriz marca 0 grupos): no hay genes para sus
+  horas y sus periodos fijos del horario previo no se bloquean.
+- Una sesión con slot inválido (p. ej. `-1`) cuenta como hora incumplida; dos
+  sesiones de la misma materia y grupo en un slot pierden una hora efectiva
+  (además de contar como `grupo_doble`).
+
+**Discrepancia de horas del libro.** El renglón «Totales» muestra 279 h
+requeridas frente a 299 «Horas Cubiertas» (restantes = −20). No son comparables:
+`D84` es `=SUM(D15:D82)` y omite las filas 4–14 (24 h). Lo verificable en las
+celdas es **303 h requeridas** (grupos × horas por materia; coincide con los 303
+genes), **299 h asignadas a profesores** y **4 h sin profesor**. El libro no
+tiene fórmulas sin valor calculado; si en otra versión las hubiera,
+`auditar_libro` las lista en `formulas_sin_valor` y no las usa.
+
+```python
+from fitness import auditar_libro
+print(auditar_libro("Horarios EneAbr18.xlsx")["notas"])
+```
 
 ### Carga y validación de datos
 
@@ -191,6 +269,10 @@ p.tabla(ind, grupo="ITI 2-1")                    # horario de un grupo (periodo 
 - **Colores de la hoja *Disponibilidad***: se asume verde = disponible; blanco y rojo = no disponible.
 - **Inglés** no se programa (la matriz marca 0 grupos), pero en el horario previo ocupa periodos fijos de algunos grupos.
 
+- **Horas del libro**: el total «279» de la Matriz ITI omite 24 h por un rango de
+  fórmula truncado (`=SUM(D15:D82)`). Se trabaja con los 303 h verificables
+  (detalle en «Restricciones y fitness»).
+
 El detalle está en la sección 7 de [`diseno_cromosoma.md`](diseno_cromosoma.md).
 
 ## Problemas frecuentes
@@ -209,6 +291,8 @@ El detalle está en la sección 7 de [`diseno_cromosoma.md`](diseno_cromosoma.md
 ├── datos.py              # lectura del Excel, validación, grafos y cromosoma
 ├── ga.py                 # núcleo AG de Oswaldo y demo por consola
 ├── test_ga.py            # pruebas de operadores, reparación y evolución
+├── fitness.py            # restricciones duras/blandas, pesos y función fitness
+├── test_fitness.py       # pruebas de fitness y auditoría de horas
 ├── diseno_cromosoma.md   # documento de diseño
 ├── requirements.txt      # librerías necesarias
 ├── README.md
