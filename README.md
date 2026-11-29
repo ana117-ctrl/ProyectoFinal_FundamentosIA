@@ -9,7 +9,7 @@ Proyecto final de Fundamentos de IA: resolver el problema de horarios (*Universi
 | Datos y modelado en grafos (Persona 1) | Listo | `datos.py`, `diseno_cromosoma.md` |
 | Núcleo del algoritmo genético (Oswaldo / Persona 2) | Implementado y probado | `ga.py`, `test_ga.py` |
 | Restricciones y fitness (Valeria / Persona 3) | Implementado y probado | `fitness.py`, `test_fitness.py` |
-| Ejecución y ajuste de parámetros (Persona 4) | Pendiente | |
+| Ejecución y ajuste de parámetros (Emmanuel / Persona 4) | Implementado y probado | `main.py`, `experimentos.py`, `test_main.py`, `test_experimentos.py` |
 | Salida, validación y documentación (Persona 5) | Pendiente | |
 
 `datos.py` lee el Excel, valida los datos y los representa con grafos. El diseño completo (estructura del Excel, grafos, cromosoma y restricciones) está en [`diseno_cromosoma.md`](diseno_cromosoma.md).
@@ -77,6 +77,46 @@ pip install -r requirements.txt
 
 ## Cómo ejecutar
 
+### Ejecución integrada — `main.py`
+
+`main.py` conecta la carga del libro, el fitness completo de `fitness.py` y el
+algoritmo de `ga.py`. El fitness se maximiza (es el negativo de la penalización).
+El resumen informa las restricciones duras y blandas, elementos no evaluables,
+generaciones ejecutadas y tiempo de optimización.
+
+```bash
+python main.py "Horarios EneAbr18.xlsx" --semilla 42 --poblacion 40 --generaciones 50
+python -m unittest test_main test_ga test_fitness -v
+```
+
+Las equivalencias de nombres sólo se deben indicar cuando estén confirmadas:
+`--alias "DISPONIBILIDAD=MATRIZ"`. Los errores de datos se muestran y detienen
+la ejecución; no se asigna disponibilidad por suposición.
+
+### Experimentación y ajuste — `experimentos.py`
+
+El barrido ejecuta combinaciones de población, cruce, mutación, límite de
+generaciones y paro por objetivo de fitness, cada una con varias semillas. Escribe
+las corridas y el resumen estadístico en CSV, y genera una gráfica de convergencia
+por configuración en PNG. Las salidas incluyen la etiqueta del dataset.
+En `resultados/` se guardan `corridas.csv`, `resumen.csv` y
+`convergencia_NNN.png`; `tabla_final.md` documenta el análisis de la tanda
+sintética actual y su recomendación provisional.
+
+```bash
+python experimentos.py --sintetico --poblaciones 8 16 --tasas-cruce 0.7 0.9 --tasas-mutacion 0.1 0.3 --generaciones 10 20 --semillas 1 2 --objetivos ninguno 0 --salida resultados
+python -m unittest test_experimentos -v
+```
+
+Sin `--sintetico`, el script intenta cargar `Horarios EneAbr18.xlsx` en modo
+estricto; por tanto, el profesor sin disponibilidad confirmada detiene el barrido
+en vez de cambiar de dataset silenciosamente. `--objetivos ninguno` ejecuta hasta
+el límite de generaciones; un número añade el paro anticipado al alcanzar ese
+fitness. Los CSV incluyen los resultados por semilla y el resumen por configuración.
+La recomendación de `resultados/tabla_final.md` sólo aplica al problema sintético:
+el libro real sigue detenido por la disponibilidad no confirmada del profesor
+con 12 horas asignadas.
+
 ### Núcleo del AG — Oswaldo
 
 Desde la carpeta del proyecto y con las dependencias instaladas:
@@ -127,7 +167,7 @@ Parámetros de `ejecutar`: `poblacion`, `generaciones`, `tasa_cruce` (por pareja
 Sin objetivo se ejecutan todas las generaciones. La demo usa objetivo cero porque
 conoce el fitness de prueba. El resultado conserva el mejor individuo global y
 su historial de fitness acumulado (incluye la población inicial). El ajuste de
-parámetros, curvas, integración y exportación final quedan para las otras etapas.
+parámetros, curvas y exportación final quedan para las otras etapas.
 
 El archivo `.gitignore` activa las reglas que antes estaban en `gitignore`
 (sin punto). Los archivos del entorno que ya estaban versionados permanecen así;
