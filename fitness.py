@@ -16,49 +16,49 @@ RESTRICCIONES DURAS (se cuentan en unidades enteras; cada una pesa 1000)
   profesor_doble     pares de sesiones del mismo profesor en el mismo slot.
   grupo_doble        pares de sesiones del mismo grupo en el mismo slot.
   disponibilidad     sesiones fuera de los slots disponibles del profesor.
-  horas_incumplidas  horas requeridas (Matriz ITI) que no quedan cubiertas: una
+  horas_incumplidas  horas requeridas (hoja Materias) que no quedan cubiertas: una
                      sesión sin slot válido, o dos sesiones de la misma materia y
                      grupo encimadas en un slot, hacen perder una hora efectiva.
+  max_diario         horas de una materia y grupo por encima de 2 en un mismo día.
 
 RESTRICCIONES BLANDAS (cada una pesa entre 1 y 10)
   huecos        periodos libres entre dos clases de un grupo el mismo día.
   distribucion  sesiones de una materia y grupo por encima de ceil(horas/días)
                 en un mismo día (concentrar la materia en pocos días).
   turno         sesiones fuera del turno de su grupo (matutino/vespertino).
+  compactacion  periodos libres entre dos clases de un profesor el mismo día.
+  balance       clases de un grupo por encima de ceil(total/días) en un mismo día
+                (carga diaria despareja).
+  consecutivas  días en que una materia tiene 2 horas que no van seguidas (sin
+                otro periodo ni receso entre ellas).
+
+  En «huecos» y «balance» las actividades fijas (Inglés, CAI...) cuentan como
+  periodos ocupados del grupo.
 
 CRITERIO DE LOS PESOS
   Las duras se cuentan *por violación* y valen 1000 cada una. Las blandas se
-  miden como la fracción del peor caso posible de ese criterio (0 = perfecto,
-  1 = el peor horario imaginable) y se multiplican por su peso (≤ 10). Así la
-  suma de TODAS las blandas, en su peor caso, es 18 < 1000: una sola violación
-  dura cuesta siempre más que cualquier combinación de blandas, sin importar
-  el tamaño del problema. Entre horarios sin violaciones duras, el AG minimiza
-  las blandas.
+  miden como la fracción de una cota de su peor caso (0 = perfecto) y se
+  multiplican por su peso (≤ 10). La suma de TODAS las blandas, en su peor caso,
+  es 33 < 1000: una sola violación dura cuesta siempre más que cualquier
+  combinación de blandas, sin importar el tamaño del problema.
 
-SUPUESTOS Y LÍMITES (documentados, no ocultos)
-  * Disponibilidad: la que construye datos.py (verde = disponible; blanco y
-    rojo = no disponible; celda con clase ya dibujada = disponible). Si el
-    equipo confirma otra lectura de colores, se cambia en datos.py.
-  * Profesores sin bloque en la hoja Disponibilidad (hoy: Héctor Hugo Avilés
-    Arriaga) NO se evalúan ni se les inventa disponibilidad. En modo estricto
-    (por defecto) se lanza ValueError con su nombre; con estricto=False sus
-    sesiones se reportan en ``no_evaluables`` y no suman penalización.
-  * Las sesiones sin profesor real (pseudo-profesor) sólo cuentan para las
-    restricciones del grupo; se reportan en ``no_evaluables``.
-  * Inglés no se programa (la matriz marca 0 grupos): no hay genes para sus
-    horas y sus periodos fijos del horario previo no se bloquean.
-  * Las horas requeridas vienen de las filas de materia de la Matriz
-    (grupos × horas), no del renglón «Totales» del libro (ver auditar_libro).
+SUPUESTOS Y LÍMITES
+  * Disponibilidad: la hoja Disponibilidad de la plantilla (D y D* = disponible;
+    N, N* y vacío = no disponible).
+  * Un profesor sin disponibilidad capturada NO se evalúa ni se le inventa. En
+    modo estricto (por defecto) se lanza ValueError con su nombre; con
+    estricto=False sus sesiones se reportan en ``no_evaluables``.
+  * Las sesiones sin profesor sólo cuentan para las restricciones del grupo; se
+    reportan en ``no_evaluables``.
+  * Las actividades fijas no tienen genes: datos.py las quita del dominio del grupo.
 """
 from __future__ import annotations
 
-import re
 from typing import Callable
 
 import numpy as np
-import openpyxl
 
-from datos import HOJA_MATRIZ, Problema, _es_num, _norm
+from datos import MAX_HORAS_MATERIA_DIA, Problema
 
 # ----------------------------------------------------------------------------
 # Pesos (ver «CRITERIO DE LOS PESOS» arriba)
@@ -67,21 +67,29 @@ PESO_DURA_PROFESOR = 1000
 PESO_DURA_GRUPO = 1000
 PESO_DURA_DISPONIBILIDAD = 1000
 PESO_DURA_HORAS = 1000
+PESO_DURA_MAX_DIARIO = 1000
 
+PESO_BLANDA_CONSECUTIVAS = 10
 PESO_BLANDA_TURNO = 10
 PESO_BLANDA_HUECOS = 5
 PESO_BLANDA_DISTRIBUCION = 3
+PESO_BLANDA_BALANCE = 3
+PESO_BLANDA_COMPACTACION = 2
 
 PESOS_DURAS = {
     "profesor_doble": PESO_DURA_PROFESOR,
     "grupo_doble": PESO_DURA_GRUPO,
     "disponibilidad": PESO_DURA_DISPONIBILIDAD,
     "horas_incumplidas": PESO_DURA_HORAS,
+    "max_diario": PESO_DURA_MAX_DIARIO,
 }
 PESOS_BLANDAS = {
     "huecos": PESO_BLANDA_HUECOS,
     "distribucion": PESO_BLANDA_DISTRIBUCION,
     "turno": PESO_BLANDA_TURNO,
+    "compactacion": PESO_BLANDA_COMPACTACION,
+    "balance": PESO_BLANDA_BALANCE,
+    "consecutivas": PESO_BLANDA_CONSECUTIVAS,
 }
 
 
@@ -156,14 +164,38 @@ class Evaluador:
         self._n_grupos = int(self._grupo_gen.max()) + 1
         self._ideal = np.ceil(self._horas_req / self._n_dias).astype(np.int64)
 
+        # Materia de cada sesión (grupo + materia), para las reglas por día.
+        claves = ses["grupo"].astype(str) + "\x00" + ses["materia"].astype(str)
+        self._mat_gen = np.unique(claves.to_numpy(dtype=str), return_inverse=True)[1]
+        self._n_mats = int(self._mat_gen.max()) + 1
+        bloque = np.zeros(self._n_per, dtype=int)
+        bloque[self._per] = p.slot_bloque
+        self._seguidos = bloque[1:] == bloque[:-1]     # periodos p y p+1 sin receso
+
+        # Profesores reales (para compactación) y periodos fijos de cada grupo.
+        nombres, self._prof_gen = np.unique(ses["profesor"].to_numpy(dtype=str), return_inverse=True)
+        self._n_profs = len(nombres)
+        id_grupo = {g: i for i, g in enumerate(np.unique(ses["grupo"].to_numpy()))}
+        self._fijo = np.zeros((self._n_grupos, self._n_dias, self._n_per), dtype=bool)
+        for g, s, _ in p.fijos:
+            if g in id_grupo and self._dia[s] < self._n_dias:
+                self._fijo[id_grupo[g], self._dia[s], self._per[s]] = True
+
         # Peor caso de cada criterio blando (para normalizar; ver docstring).
-        sesiones_grupo = np.bincount(self._grupo_gen, minlength=self._n_grupos)
+        sesiones_grupo = (np.bincount(self._grupo_gen, minlength=self._n_grupos)
+                          + self._fijo.sum(axis=(1, 2)))
+        sesiones_prof = np.bincount(self._prof_gen[~self._pseudo], minlength=self._n_profs)
+        self._ideal_grupo = np.ceil(sesiones_grupo / self._n_dias).astype(np.int64)
         huecos_por_dia = max(0, self._n_per - 2)
         self._max_blandas = {
             "huecos": int(sum((min(int(n), 2 * self._n_dias) // 2) * huecos_por_dia
                               for n in sesiones_grupo)),
             "distribucion": int((self._horas_req - self._ideal).sum()),
             "turno": self.n_genes,
+            "consecutivas": int((np.bincount(self._mat_gen) // 2).sum()),
+            "compactacion": int(sum((min(int(n), 2 * self._n_dias) // 2) * huecos_por_dia
+                                    for n in sesiones_prof)),
+            "balance": int((sesiones_grupo - self._ideal_grupo).sum()),
         }
 
     # ---- evaluación --------------------------------------------------------
@@ -204,29 +236,55 @@ class Evaluador:
         # S3: turno del grupo.
         turno = int((valido & (self._turno_slot[idx] != self._turno_gen)).sum())
 
-        # S1: huecos = periodos libres entre la primera y la última clase del día.
+        # S1: huecos de grupo (las actividades fijas ocupan su periodo).
         g, d, per = self._grupo_gen[valido], self._dia[a[valido]], self._per[a[valido]]
-        ocupado = np.zeros((self._n_grupos, nd, self._n_per), dtype=bool)
+        ocupado = self._fijo.copy()
         ocupado[g, d, per] = True
-        n_oc = ocupado.sum(axis=2)
-        primero = ocupado.argmax(axis=2)
-        ultimo = self._n_per - 1 - ocupado[:, :, ::-1].argmax(axis=2)
-        huecos = int(np.where(n_oc > 0, ultimo - primero + 1 - n_oc, 0).sum())
+        huecos = self._huecos(ocupado)
+
+        # S4: huecos de profesor.
+        reales = valido & ~self._pseudo
+        con_clase = np.zeros((self._n_profs, nd, self._n_per), dtype=bool)
+        con_clase[self._prof_gen[reales], self._dia[a[reales]], self._per[a[reales]]] = True
+        compactacion = self._huecos(con_clase)
+
+        # S5: carga diaria despareja de cada grupo.
+        balance = int(np.maximum(ocupado.sum(axis=2) - self._ideal_grupo[:, None], 0).sum())
 
         # S2: materia concentrada en un día (exceso sobre ceil(horas/días)).
         por_dia = np.bincount(self._clase_gen[valido] * nd + d,
                               minlength=self._n_clases * nd).reshape(self._n_clases, nd)
         distribucion = int(np.maximum(por_dia - self._ideal[:, None], 0).sum())
 
+        # Máximo diario por materia, y las 2 horas de un día una tras otra.
+        mat = np.zeros((self._n_mats, nd, self._n_per), dtype=bool)
+        mat[self._mat_gen[valido], d, per] = True
+        veces = np.bincount(self._mat_gen[valido] * nd + d,
+                            minlength=self._n_mats * nd).reshape(self._n_mats, nd)
+        max_diario = int(np.maximum(veces - MAX_HORAS_MATERIA_DIA, 0).sum())
+        pares = (mat[:, :, :-1] & mat[:, :, 1:] & self._seguidos).sum(axis=2)
+        consecutivas = int(((mat.sum(axis=2) == 2) & (pares == 0)).sum())
+
         return {
             "duras": {"profesor_doble": profesor, "grupo_doble": grupo,
-                      "disponibilidad": disponibilidad, "horas_incumplidas": horas},
-            "blandas": {"huecos": huecos, "distribucion": distribucion, "turno": turno},
+                      "disponibilidad": disponibilidad, "horas_incumplidas": horas,
+                      "max_diario": max_diario},
+            "blandas": {"huecos": huecos, "distribucion": distribucion, "turno": turno,
+                        "compactacion": compactacion, "balance": balance,
+                        "consecutivas": consecutivas},
             "no_evaluables": {
                 "disponibilidad_no_confirmada": int(self._no_confirmada.sum()),
                 "sesiones_sin_profesor": int(self._pseudo.sum()),
             },
         }
+
+    def _huecos(self, ocupado: np.ndarray) -> int:
+        """Periodos libres entre la primera y la última clase de cada día.
+        ``ocupado`` es (grupo o profesor, día, periodo)."""
+        n_oc = ocupado.sum(axis=2)
+        primero = ocupado.argmax(axis=2)
+        ultimo = self._n_per - 1 - ocupado[:, :, ::-1].argmax(axis=2)
+        return int(np.where(n_oc > 0, ultimo - primero + 1 - n_oc, 0).sum())
 
     def penalizacion(self, violaciones: dict) -> float:
         """Penalización total (≥ 0) a partir del diccionario de violaciones."""
@@ -272,7 +330,7 @@ def contar_violaciones(problema: Problema, individuo, estricto: bool = True) -> 
 
 
 # ----------------------------------------------------------------------------
-# Auditoría de horas (discrepancias del libro)
+# Auditoría de horas
 # ----------------------------------------------------------------------------
 def auditar_horas(problema: Problema) -> dict:
     """Horas requeridas según las clases ya cargadas en el Problema."""
@@ -287,105 +345,4 @@ def auditar_horas(problema: Problema) -> dict:
         "coincide_con_genes": total == problema.n_genes,
         "clases_sin_profesor": [f"{r.materia} / {r.grupo} ({r.horas} h)"
                                 for r in c[c["pseudo"]].itertuples()],
-    }
-
-
-def _entero(x):
-    return int(x) if isinstance(x, float) and x.is_integer() else x
-
-
-def auditar_libro(ruta, hoja: str = HOJA_MATRIZ) -> dict:
-    """Compara los totales del libro con lo verificable en sus celdas.
-
-    Sólo se usan valores calculados (guardados por Excel). Las fórmulas sin
-    valor, o celdas con marcas como «#FORMULA:...», se listan en
-    ``formulas_sin_valor`` y no se usan. Todo desacuerdo queda en ``notas``.
-    """
-    wf = openpyxl.load_workbook(ruta)
-    wv = openpyxl.load_workbook(ruta, data_only=True)
-    if hoja not in wf.sheetnames:
-        raise ValueError(f"No existe la hoja '{hoja}'. Hojas: {wf.sheetnames}")
-    f, v = wf[hoja], wv[hoja]
-    fila_enc = next((r for r in range(1, 10) if _norm(v.cell(r, 2).value) == "grupos"), None)
-    if fila_enc is None:
-        raise ValueError(f"No encontré el encabezado 'grupos' en '{hoja}'.")
-    fila_tot = next((r for r in range(fila_enc + 2, v.max_row + 1)
-                     if _norm(v.cell(r, 1).value) == "totales"), None)
-    col_resta = next((c for c in range(1, 15) if _norm(v.cell(fila_enc, c).value) == "resta"), 5)
-    col_cub = next((c for c in range(col_resta + 1, v.max_column + 1)
-                    if _norm(v.cell(fila_enc, c).value).startswith("horas cubiertas")), None)
-    cols_prof = [c for c in range(col_resta + 1, col_cub or v.max_column + 1)
-                 if v.cell(fila_enc, c).value is not None]
-
-    # Fórmulas sin valor calculado (o con error) y marcas '#FORMULA:'.
-    formulas, pendientes = [], []
-    for fila in f.iter_rows():
-        for c in fila:
-            t = c.value
-            if isinstance(t, str) and t.startswith("="):
-                formulas.append(c.coordinate)
-                cache = v[c.coordinate].value
-                if cache is None or (isinstance(cache, str) and cache.startswith("#")):
-                    pendientes.append(c.coordinate)
-            elif isinstance(t, str) and t.upper().startswith("#FORMULA"):
-                pendientes.append(c.coordinate)
-    pend = set(pendientes)
-
-    # Horas requeridas verificables: grupos × horas por materia (B × C).
-    req = asig = 0
-    filas_mat, no_verif = [], []
-    for r in range(fila_enc + 2, fila_tot or v.max_row + 1):
-        b, c = v.cell(r, 2).value, v.cell(r, 3).value
-        if f.cell(r, 2).coordinate in pend or f.cell(r, 3).coordinate in pend:
-            no_verif.append(r)
-        elif _es_num(b) and _es_num(c):
-            filas_mat.append((r, b * c))
-            req += b * c
-            asig += sum(x for col in cols_prof if _es_num(x := v.cell(r, col).value))
-    req, asig = _entero(req), _entero(asig)
-
-    total_libro = v.cell(fila_tot, 4).value if fila_tot else None
-    formula_total = f.cell(fila_tot, 4).value if fila_tot else None
-    cubiertas = v.cell(fila_enc + 1, col_cub).value if col_cub else None
-    restantes = v.cell(fila_tot + 1, 4).value if fila_tot else None
-
-    notas = []
-    if pendientes:
-        notas.append(f"{len(pendientes)} fórmulas sin valor calculado ({', '.join(pendientes[:5])}"
-                     f"{'...' if len(pendientes) > 5 else ''}); no se usaron.")
-    if no_verif:
-        notas.append(f"Filas con horas no verificables, excluidas: {no_verif}.")
-    if not _es_num(total_libro):
-        notas.append("El total de horas del libro no tiene valor calculado; no verificable.")
-    elif total_libro != req:
-        nota = f"El total del libro ({_entero(total_libro)} h) no coincide con la suma verificable ({req} h)."
-        m = re.search(r"SUM\(\s*D(\d+)\s*:\s*D(\d+)\s*\)", str(formula_total), re.I)
-        if m:
-            ini, fin = int(m.group(1)), int(m.group(2))
-            fuera = [(r, h) for r, h in filas_mat if r < ini or r > fin]
-            if fuera:
-                nota += (f" Su fórmula {formula_total} omite {len(fuera)} filas de materia "
-                         f"({_entero(sum(h for _, h in fuera))} h).")
-        notas.append(nota)
-    if _es_num(cubiertas) and cubiertas != asig:
-        notas.append(f"'Horas Cubiertas' del libro ({_entero(cubiertas)}) difiere de la suma "
-                     f"verificable de celdas de profesores ({asig}).")
-    if req != asig:
-        notas.append(f"{_entero(req - asig)} h requeridas no tienen profesor asignado en la Matriz.")
-    if _es_num(restantes) and restantes != req - asig:
-        notas.append(f"'Horas restantes' del libro ({_entero(restantes)}) no coincide con lo "
-                     f"verificable (requeridas - asignadas = {_entero(req - asig)}).")
-    return {
-        "hoja": hoja,
-        "horas_requeridas_verificables": req,
-        "horas_asignadas_verificables": asig,
-        "horas_sin_cubrir": _entero(req - asig),
-        "total_libro": total_libro,
-        "formula_total_libro": formula_total,
-        "horas_cubiertas_libro": cubiertas,
-        "horas_restantes_libro": restantes,
-        "formulas": len(formulas),
-        "formulas_sin_valor": pendientes,
-        "filas_no_verificables": no_verif,
-        "notas": notas,
     }

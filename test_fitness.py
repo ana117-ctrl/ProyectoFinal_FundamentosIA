@@ -1,15 +1,12 @@
 """Pruebas del módulo fitness: usan Problema real construido con datos controlados."""
-import os
-import tempfile
 import unittest
 
 import numpy as np
-import openpyxl
 import pandas as pd
 
 from datos import _norm, construir_problema
 from fitness import (PESOS_BLANDAS, PESOS_DURAS, Evaluador, auditar_horas,
-                     auditar_libro, contar_violaciones, crear_fitness)
+                     contar_violaciones, crear_fitness)
 from ga import AlgoritmoGenetico
 
 # 4 periodos de mañana y 1 de tarde (14:00) por día: 5 días x 5 periodos = 25 slots.
@@ -43,7 +40,7 @@ def problema(filas=None, libres=None, sin_bloque=()):
 
 
 # Horario sin ninguna violación (dura ni blanda) para el problema por defecto.
-BASE = [S(0, 0), S(1, 0), S(2, 0), S(3, 0), S(0, 1), S(1, 1)]
+BASE = [S(0, 0), S(1, 0), S(2, 0), S(3, 0), S(2, 0), S(3, 0)]
 
 
 def individuo(**cambios):
@@ -112,6 +109,51 @@ class TestFitness(unittest.TestCase):
     def test_distribucion(self):
         v = self.viol(individuo(g1=S(0, 3)))       # X de A: 2 sesiones el mismo día
         self.assertEqual(v["blandas"]["distribucion"], 1)
+
+    def test_compactacion_del_profesor(self):
+        v = self.viol(individuo(g2=S(0, 2)))       # P: periodos 0 y 2 el lunes
+        self.assertEqual(v["blandas"]["compactacion"], 1)
+        self.assertEqual(v["blandas"]["huecos"], 0)
+        self.assertEqual(sum(v["duras"].values()), 0)
+
+    def test_balance_de_carga_diaria(self):
+        v = self.viol(individuo(g4=S(0, 1)))       # grupo A: 2 clases el lunes, ideal 1
+        self.assertEqual(v["blandas"]["balance"], 1)
+        self.assertEqual(sum(v["duras"].values()), 0)
+
+    def test_maximo_dos_horas_de_una_materia_por_dia(self):
+        p = problema([fila("P", "A", "X", horas=3)])
+        ev = Evaluador(p)
+        tres = ev.contar_violaciones(np.array([S(0, 0), S(0, 1), S(0, 2)], dtype=np.int32))
+        self.assertEqual(tres["duras"]["max_diario"], 1)
+        dos = ev.contar_violaciones(np.array([S(0, 0), S(0, 1), S(1, 0)], dtype=np.int32))
+        self.assertEqual(dos["duras"]["max_diario"], 0)
+        self.assertEqual(dos["blandas"]["consecutivas"], 0)
+
+    def test_dos_horas_del_mismo_dia_deben_ir_seguidas(self):
+        v = self.viol(individuo(g1=S(0, 2)))       # X de A: periodos 0 y 2 el lunes
+        self.assertEqual(v["blandas"]["consecutivas"], 1)
+        v = self.viol(individuo(g1=S(0, 1)))
+        self.assertEqual(v["blandas"]["consecutivas"], 0)
+
+    def test_el_algoritmo_respeta_las_reglas_por_dia(self):
+        p = problema([fila("P", "A", "X", horas=6), fila("Q", "A", "Y", horas=4)])
+        r = AlgoritmoGenetico(p, fitness=Evaluador(p).fitness, semilla=1).ejecutar(
+            poblacion=10, generaciones=10)
+        v = Evaluador(p).contar_violaciones(r.mejor)
+        self.assertEqual(v["duras"]["max_diario"], 0)
+        self.assertEqual(v["blandas"]["consecutivas"], 0)
+
+    def test_actividad_fija_ocupa_periodo_del_grupo(self):
+        filas = pd.DataFrame([fila("P", "A", "X")])
+        disp = {"p": dict(nombre="P", slots=TODOS)}
+        p = construir_problema(filas, disp, PERIODOS, fijos={"A": {(0, 475): "Inglés"}})
+        self.assertTrue(all(S(0, 1) not in d for d in p.dominios))     # no se encima
+        ev = Evaluador(p)
+        en = lambda a, b: ev.contar_violaciones(np.array([a, b], dtype=np.int32))["blandas"]
+        self.assertEqual(en(S(0, 0), S(1, 0))["huecos"], 0)
+        self.assertEqual(en(S(0, 2), S(1, 0))["huecos"], 0)   # Inglés en medio no es hueco
+        self.assertEqual(en(S(0, 3), S(1, 0))["huecos"], 1)
 
     def test_duras_pesan_mas_que_cualquier_combinacion_de_blandas(self):
         self.assertGreaterEqual(min(PESOS_DURAS.values()), 1000)
@@ -182,38 +224,6 @@ class TestAuditoria(unittest.TestCase):
         a = auditar_horas(problema())
         self.assertEqual((a["horas_requeridas"], a["horas_sin_profesor"], a["genes"]), (6, 0, 6))
         self.assertTrue(a["coincide_con_genes"])
-
-    def test_formulas_sin_calcular_se_senalan(self):
-        # openpyxl guarda fórmulas sin valor calculado: simula un libro sin recalcular.
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Matriz ITI"
-        ws.append([None])
-        ws.append([None, "grupos", "Horas x materia", "Horas x Semana", "Resta", "Prof A", "Horas Cubiertas"])
-        ws.append(["Horas Asignadas", None, None, None, None, "=SUM(F4:F5)", "=SUM(F3:F3)"])
-        ws.append(["Algoritmos", 1, 6, "=C4*B4", "=D4-SUM(F4:F4)", 6])
-        ws.append(["Bases", 1, 4, "=C5*B5", "=D5-SUM(F5:F5)", 4])
-        ws.append(["Totales", 2, None, "=SUM(D4:D5)"])
-        ws.append(["Horas restantes", None, None, "=D6-G3"])
-        with tempfile.TemporaryDirectory() as d:
-            ruta = os.path.join(d, "sin_calcular.xlsx")
-            wb.save(ruta)
-            a = auditar_libro(ruta)
-        self.assertIn("D4", a["formulas_sin_valor"])
-        self.assertEqual(a["horas_requeridas_verificables"], 10)   # B x C, no la fórmula
-        self.assertIsNone(a["total_libro"])
-        self.assertTrue(any("sin valor calculado" in n for n in a["notas"]))
-
-    @unittest.skipUnless(os.path.exists("Horarios EneAbr18.xlsx"), "falta el libro de datos")
-    def test_discrepancia_de_horas_del_libro_real(self):
-        a = auditar_libro("Horarios EneAbr18.xlsx")
-        self.assertEqual(a["total_libro"], 279)                     # lo que dice el libro
-        self.assertEqual(a["horas_cubiertas_libro"], 299)
-        self.assertEqual(a["horas_requeridas_verificables"], 303)   # lo verificable
-        self.assertEqual(a["horas_asignadas_verificables"], 299)
-        self.assertEqual(a["horas_sin_cubrir"], 4)
-        self.assertEqual(a["formulas_sin_valor"], [])
-        self.assertTrue(any("omite" in n for n in a["notas"]))
 
 
 if __name__ == "__main__":

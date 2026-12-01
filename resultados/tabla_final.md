@@ -5,8 +5,8 @@
 Este análisis usa `sintetico-integracion (2 grupos, 8 sesiones)`, con 64
 corridas, 32 configuraciones y las semillas 41 y 42. El fitness se maximiza;
 `0` equivale a penalización cero. Los resultados no validan parámetros para el
-libro real, que todavía no carga porque el profesor Héctor Hugo tiene 12 horas
-sin disponibilidad confirmada.
+problema completo (303 sesiones), y se obtuvieron antes de agregar las
+restricciones de compactación y balance.
 
 ## Comparación
 
@@ -36,7 +36,6 @@ Cada estadística compara dos semillas. El tiempo es el promedio por corrida.
   son una comprobación corta, no una estimación estadística sólida; ampliar a
   más semillas antes de afirmar generalización.
 
-Estos parámetros son una recomendación **provisional para el sintético**. El
-problema real tiene 303 sesiones y no se pudo evaluar; al corregir la
-disponibilidad se debe repetir el barrido con más semillas y un presupuesto de
-generaciones adecuado al tamaño real.
+Estos parámetros son una recomendación **provisional para el sintético**. Falta
+repetir el barrido con `Plantilla_Horarios.xlsx`, más semillas y un presupuesto
+de generaciones adecuado a su tamaño.

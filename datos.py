@@ -1,7 +1,10 @@
+"""Carga y validación de datos desde Plantilla_Horarios.xlsx y modelado en grafos.
+
+Uso: python datos.py Plantilla_Horarios.xlsx [--dibujar carpeta]
+"""
 from __future__ import annotations
 
 import argparse
-import difflib
 import itertools
 import math
 import re
@@ -16,32 +19,26 @@ import openpyxl
 import pandas as pd
 
 # ----------------------------------------------------------------------------
-# Configuracion (ajustar si cambia el formato)
+# Configuración
 # ----------------------------------------------------------------------------
-HOJA_MATRIZ = "Matriz ITI"
-HOJA_DISPONIBILIDAD = "Disponibilidad"
-
 DIAS_ETIQUETA = ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado"]
-_DIA_ENCABEZADO = {"l": 0, "m": 1, "mi": 2, "j": 3, "v": 4, "s": 5}
 TURNOS = ("matutino", "vespertino")
+MAX_HORAS_MATERIA_DIA = 2          # horas de una misma materia por grupo y día
 CORTE_TURNO_MIN = 14 * 60          # periodos que EMPIEZAN antes de las 14:00 = matutino
 SEPARACION_BLOQUE_MIN = 15         # hueco >= 15 min entre periodos = receso (nuevo bloque)
 
-# Significado de los colores en la hoja Disponibilidad (CONFIRMAR con el equipo)
-COLOR_DISPONIBLE = {"FF00FF00"}                         # verde
-COLOR_NO_DISPONIBLE = {"FFFF0000"}                      # rojo
-COLORES_SIN_MARCA = {None, "FFFFFFFF", "00000000", "FFB7B7B7", "FFC0C0C0"}   # blanco / gris
-# Celda con clase ya dibujada (texto "ITI 2-1" o relleno de otro color): se toma como disponible
-CLASE_COLOCADA_ES_DISPONIBLE = True
-BLANCO_ES_DISPONIBLE = False
+# Códigos de la hoja Disponibilidad. El asterisco marca datos INVENTADOS para pruebas.
+CODIGOS_DISPONIBLE = {"D", "D*"}
+CODIGOS_NO_DISPONIBLE = {"N", "N*"}
 
-# {"nombre en Disponibilidad": "nombre en Matriz"} para nombres que no se emparejan solos
-ALIAS_PROFESORES: dict[str, str] = {
-    # Mismo profesor con distinto apellido en cada hoja; confirmado porque los grupos y horas
-    # del horario previo (ITI 4-1 y 7-1, 6 h c/u) coinciden con sus filas de la Matriz.
-    "Luis R. Flores": "M.I. Luis R. De la Fuente",
+ENCABEZADOS = {
+    "Periodos": ["Periodo", "Inicio", "Fin", "Turno"],
+    "Grupos": ["Grupo", "Cuatrimestre", "Turno", "Primera hora", "Última hora"],
+    "Profesores": ["Profesor"],
+    "Materias": ["Grupo", "Materia", "Horas por semana", "Profesor"],
+    "Actividades_fijas": ["Grupo", "Actividad", "Día", "Inicio"],
+    "Disponibilidad": ["Profesor", "Inicio", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes"],
 }
-UMBRAL_EMPAREJAMIENTO = 0.75
 
 
 # ----------------------------------------------------------------------------
@@ -79,65 +76,8 @@ def _es_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _color(cell):
-    f = cell.fill
-    if f is None or not f.fill_type:
-        return None
-    c = f.fgColor
-    return c.rgb if c.type == "rgb" else f"{c.type}"
-
-
-def _parse_periodo(x):
-    """'7:00-7:55' o '19:50 – 20:45' -> (minuto_inicio, minuto_fin)."""
-    if _vacio(x):
-        return None
-    m = re.search(r"(\d{1,2})\s*:\s*(\d{2})\s*[-–—]\s*(\d{1,2})\s*:\s*(\d{2})", str(x))
-    if not m:
-        return None
-    a, b, c, d = map(int, m.groups())
-    return a * 60 + b, c * 60 + d
-
-
 def _hhmm(minutos: int) -> str:
     return f"{minutos // 60}:{minutos % 60:02d}"
-
-
-_TITULO_RE = re.compile(r"\bm\.\s?[a-z]\.(?:\s?[a-z]\.)?|\b(?:dr|dra|ing|lic|mtro|mtra)\b\.?")
-
-
-def _tokens(nombre) -> list:
-    s = re.sub(r"\(.*?\)", " ", _norm(nombre))
-    s = _TITULO_RE.sub(" ", s)
-    return [t for t in re.split(r"[^a-z0-9]+", s) if t]
-
-
-def _similitud(a: list, b: list) -> float:
-    """Similitud 0-1 entre dos nombres tokenizados; las iniciales solo suman si coinciden."""
-    if not a or not b:
-        return 0.0
-    if len(a) > len(b):
-        a, b = b, a
-    tot, n, palabras = 0.0, 0, 0
-    for t in a:
-        mejor, por_palabra = 0.0, False
-        for u in b:
-            if t == u:
-                s, pp = 1.0, True
-            elif (len(t) == 1 and u.startswith(t)) or (len(u) == 1 and t.startswith(u)):
-                s, pp = 0.9, False
-            elif len(t) > 2 and len(u) > 2 and difflib.SequenceMatcher(None, t, u).ratio() >= 0.8:
-                s, pp = 0.85, True
-            else:
-                s, pp = 0.0, False
-            if s > mejor:
-                mejor, por_palabra = s, pp
-        if len(t) == 1 and mejor == 0.0:
-            continue            # inicial sin pareja: no penaliza
-        tot += mejor
-        n += 1
-        palabras += por_palabra
-    # Una inicial sola nunca basta como evidencia (ej. 'Raquel' vs 'Luis R. ...')
-    return tot / n if n and palabras else 0.0
 
 
 @dataclass
@@ -151,270 +91,146 @@ class Incidencia:
 
 
 # ----------------------------------------------------------------------------
-# Hoja "Matriz ITI"
+# Lectura de la plantilla
 # ----------------------------------------------------------------------------
-_BLOQUE_RE = re.compile(r"^\s*(matutino|vespertino)\s*\((.*)\)\s*$", re.I)
+def _minutos(x):
+    """'7:55' o una hora de Excel -> minutos desde medianoche (None si no es una hora)."""
+    if hasattr(x, "hour"):
+        return x.hour * 60 + x.minute
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", _txt(x))
+    return int(m[1]) * 60 + int(m[2]) if m else None
 
 
-def leer_matriz(path, hoja: str = HOJA_MATRIZ):
-    """Devuelve (DataFrame de asignaciones, lista de profesores de la matriz, incidencias).
-
-    DataFrame: una fila por (profesor, grupo, materia) con columnas
-    fila, profesor, grupo, grado, turno, materia, horas, cuatrimestre, pseudo.
-    Un renglon de materia con N grupos y H horas por grupo, y un profesor con V horas en
-    esa fila, atiende V/H grupos (se asignan a los grupos del bloque en orden de columna).
-    """
-    wb = openpyxl.load_workbook(path, data_only=True)
+def _filas(wb, hoja):
+    """Devuelve [(número de fila, {encabezado: valor})] de los renglones no vacíos."""
     if hoja not in wb.sheetnames:
         raise ValueError(f"No existe la hoja '{hoja}'. Hojas: {wb.sheetnames}")
-    ws = wb[hoja]
-    inc: list = []
-
-    fila_enc = next((r for r in range(1, 10) if _norm(ws.cell(r, 2).value) == "grupos"), None)
-    if fila_enc is None:
-        raise ValueError(f"No encontre el encabezado ('grupos', 'Horas x materia', ...) en '{hoja}'.")
-    col_resta = next((c for c in range(1, 15) if _norm(ws.cell(fila_enc, c).value) == "resta"), 5)
-
-    profs: dict = {}
-    for c in range(col_resta + 1, ws.max_column + 1):
-        h = _norm(ws.cell(fila_enc, c).value)
-        if h.startswith("horas cubiertas"):
-            break
-        if h:
-            profs[c] = _txt(ws.cell(fila_enc, c).value)
-
-    cuatri, turno, grupos = "", None, []
-    filas, suma_prof = [], Counter()
-    for r in range(fila_enc + 2, ws.max_row + 1):
-        a = ws.cell(r, 1).value
-        b, c = ws.cell(r, 2).value, ws.cell(r, 3).value
-        texto = _txt(a)
-
-        if _es_num(b) and _es_num(c):                       # fila de materia
-            nombre = texto or f"(materia sin nombre, fila {r})"
-            if not texto:
-                inc.append(Incidencia("AVISO", "MATERIA_SIN_NOMBRE",
-                                      f"Fila {r}: la materia no tiene nombre en la columna A."))
-            n_gr, h = int(b), int(c)
-            asignados = {col: v for col in profs
-                         if _es_num(v := ws.cell(r, col).value) and v}
-            for col, v in asignados.items():
-                suma_prof[col] += v
-            if n_gr == 0 or h == 0:
-                if asignados:
-                    inc.append(Incidencia("ERROR", "FILA_SIN_GRUPOS",
-                                          f"Fila {r} ({nombre}): tiene horas asignadas pero grupos={n_gr}, horas={h}."))
-                else:
-                    inc.append(Incidencia("INFO", "MATERIA_OMITIDA",
-                                          f"Fila {r} ({nombre}, {turno or '?'}): grupos={n_gr}, horas={h}; no se programa."))
-                continue
-            if turno is None or not grupos:
-                inc.append(Incidencia("ERROR", "FILA_FUERA_DE_BLOQUE",
-                                      f"Fila {r} ({nombre}): no hay encabezado 'Turno (grupos)' arriba."))
-                continue
-            if n_gr != len(grupos):
-                inc.append(Incidencia("AVISO", "NUM_GRUPOS",
-                                      f"Fila {r} ({nombre}): dice {n_gr} grupos pero el bloque lista "
-                                      f"{len(grupos)} ({', '.join(grupos)}); se usan los primeros {min(n_gr, len(grupos))}."))
-            usados = grupos[:n_gr]
-            ptr = 0
-            for col, v in asignados.items():
-                if v % h:
-                    inc.append(Incidencia("ERROR", "HORAS_NO_MULTIPLO",
-                                          f"Fila {r} ({nombre}): {profs[col]} tiene {v} h, no es multiplo de {h} h/grupo."))
-                    continue
-                k = int(v // h)
-                if ptr + k > len(usados):
-                    inc.append(Incidencia("ERROR", "HORAS_EXCEDEN",
-                                          f"Fila {r} ({nombre}): las horas asignadas exceden {n_gr} grupos x {h} h."))
-                    k = max(0, len(usados) - ptr)
-                for g in usados[ptr:ptr + k]:
-                    filas.append(dict(fila=r, profesor=profs[col], grupo=g, turno=turno, materia=nombre,
-                                      horas=h, cuatrimestre=cuatri, pseudo=False))
-                ptr += k
-            for g in usados[ptr:]:                          # horas sin profesor
-                filas.append(dict(fila=r, profesor=f"(sin asignar: {nombre} / {g})", grupo=g, turno=turno,
-                                  materia=nombre, horas=h, cuatrimestre=cuatri, pseudo=True))
-                inc.append(Incidencia("AVISO", "SIN_PROFESOR",
-                                      f"Fila {r}: '{nombre}' de {g} ({h} h/semana) no tiene profesor asignado; "
-                                      "se programa solo con la restriccion del grupo."))
-        elif (mt := _BLOQUE_RE.match(texto)):               # "Vespertino (ITI 1-1)"
-            turno = mt.group(1).lower()
-            grupos = [g.strip() for g in mt.group(2).split(",") if g.strip()]
-        elif "cuatrimestre" in _norm(texto):
-            cuatri = texto
-
-    df = pd.DataFrame(filas, columns=["fila", "profesor", "grupo", "turno", "materia", "horas",
-                                      "cuatrimestre", "pseudo"])
-    df["grado"] = df["grupo"].map(lambda g: (re.search(r"(\d+)\s*-\s*\d+", g) or [None, ""])[1])
-
-    # Verificacion cruzada con la fila "Horas Asignadas" que calcula la propia hoja
-    for col, nombre in profs.items():
-        v = ws.cell(fila_enc + 1, col).value
-        if _es_num(v) and abs(v - suma_prof[col]) > 1e-9:
-            inc.append(Incidencia("AVISO", "TOTAL_PROFESOR",
-                                  f"{nombre}: la hoja dice {v:g} h asignadas pero la suma de sus celdas es {suma_prof[col]:g}."))
-    return df, list(profs.values()), inc
+    filas = wb[hoja].iter_rows(values_only=True)
+    cab = [_norm(c) for c in next(filas, ())]
+    faltan = [e for e in ENCABEZADOS[hoja] if _norm(e) not in cab]
+    if faltan:
+        raise ValueError(f"En la hoja '{hoja}' faltan los encabezados: {', '.join(faltan)}")
+    pos = {e: cab.index(_norm(e)) for e in ENCABEZADOS[hoja]}
+    for n, fila in enumerate(filas, start=2):
+        if not all(_vacio(v) for v in fila):
+            yield n, {e: fila[i] if i < len(fila) else None for e, i in pos.items()}
 
 
-# ----------------------------------------------------------------------------
-# Hoja "Disponibilidad"
-# ----------------------------------------------------------------------------
-def _estado_celda(cell) -> str:
-    """libre | bloqueado | clase | blanco  (segun texto y color)."""
-    if not _vacio(cell.value):
-        return "clase"
-    col = _color(cell)
-    if col in COLOR_DISPONIBLE:
-        return "libre"
-    if col in COLOR_NO_DISPONIBLE:
-        return "bloqueado"
-    if col in COLORES_SIN_MARCA:
-        return "blanco"
-    return "clase"      # relleno de otro color = clase ya colocada en el horario previo
-
-
-def _disponible(estado: str) -> bool:
-    return (estado == "libre" or (estado == "clase" and CLASE_COLOCADA_ES_DISPONIBLE)
-            or (estado == "blanco" and BLANCO_ES_DISPONIBLE))
-
-
-def leer_disponibilidad(path, hoja: str = HOJA_DISPONIBILIDAD):
-    """Devuelve (disp, periodos, incidencias).
-
-    disp[clave_norm] = {"nombre", "slots": {(dia, minuto_inicio)}, "estados": Counter,
-                        "previo": [(slot, texto_celda)]}
-    periodos = [(minuto_ini, minuto_fin), ...] ordenados.
-
-    Estructura: cada profesor es un bloque de 5 columnas (L M Mi J V) con el nombre en una
-    celda combinada arriba; los bloques se reparten en "bandas" horizontales (cada una con sus
-    filas de periodos y la etiqueta de hora en la columna A).
-    """
+def leer_plantilla(path):
+    """Lee la plantilla y devuelve un dict con los argumentos de construir_problema."""
     wb = openpyxl.load_workbook(path, data_only=True)
-    if hoja not in wb.sheetnames:
-        raise ValueError(f"No existe la hoja '{hoja}'. Hojas: {wb.sheetnames}")
-    ws = wb[hoja]
     inc: list = []
 
-    por_fila = defaultdict(list)
-    for rng in ws.merged_cells.ranges:
-        if rng.min_row == rng.max_row and rng.max_col - rng.min_col == 4:
-            nombre = _txt(ws.cell(rng.min_row, rng.min_col).value)
-            if nombre:
-                por_fila[rng.min_row].append((rng.min_col, nombre))
-    if not por_fila:
-        raise ValueError(f"No encontre bloques de profesor (5 columnas combinadas con nombre) en '{hoja}'.")
-    filas_banda = sorted(por_fila)
+    def error(codigo, mensaje):
+        inc.append(Incidencia("ERROR", codigo, mensaje))
 
-    disp, periodos_set, hay_periodos = {}, set(), []
-    for i, fila in enumerate(filas_banda):
-        fin = filas_banda[i + 1] - 1 if i + 1 < len(filas_banda) else ws.max_row
-        filas_per = {r: p for r in range(fila + 1, fin + 1) if (p := _parse_periodo(ws.cell(r, 1).value))}
-        hay_periodos.append(tuple(sorted(filas_per.values())))
-        periodos_set |= set(filas_per.values())
-        for c0, nombre in sorted(por_fila[fila]):
-            dias = {}
-            for d in range(5):
-                h = _norm(ws.cell(fila + 1, c0 + d).value)
-                dias[c0 + d] = _DIA_ENCABEZADO.get(h, d)
-            clave = _norm(nombre)
-            e = disp.setdefault(clave, dict(nombre=nombre, slots=set(), estados=Counter(), previo=[]))
-            for r, (ini, _fin) in filas_per.items():
-                for col, dia in dias.items():
-                    cell = ws.cell(r, col)
-                    est = _estado_celda(cell)
-                    e["estados"][est] += 1
-                    if _disponible(est):
-                        e["slots"].add((dia, ini))
-                    if est == "clase" and not _vacio(cell.value):
-                        e["previo"].append(((dia, ini), _txt(cell.value)))
-    if len(set(hay_periodos)) > 1:
-        inc.append(Incidencia("AVISO", "PERIODOS_DISTINTOS",
-                              "Las bandas de la hoja Disponibilidad no tienen los mismos periodos."))
-    periodos = sorted(periodos_set)
+    periodos = []
+    for n, f in _filas(wb, "Periodos"):
+        ini, fin = _minutos(f["Inicio"]), _minutos(f["Fin"])
+        if ini is None or fin is None or fin <= ini:
+            raise ValueError(f"Periodos, fila {n}: hora inválida.")
+        periodos.append((ini, fin))
+    periodos.sort()
     if not periodos:
-        raise ValueError(f"No encontre periodos tipo '7:00-7:55' en la columna A de '{hoja}'.")
-    return disp, periodos, inc
+        raise ValueError("La hoja Periodos está vacía.")
+    inicios = {i for i, _ in periodos}
+    fin_a_ini = {f: i for i, f in periodos}
 
-
-# ----------------------------------------------------------------------------
-# Emparejar nombres entre hojas
-# ----------------------------------------------------------------------------
-def emparejar_profesores(nombres_matriz: list, disp: dict, alias=None):
-    """Empareja cada profesor de la Matriz con su bloque de Disponibilidad.
-    Devuelve (dict nombre_matriz -> clave_disp, sugerencias {nombre_matriz: texto}, incidencias)."""
-    alias_n = {_norm(k): _norm(v) for k, v in (alias or {}).items()}
-    cand = []
-    for kd, d in disp.items():
-        td = _tokens(d["nombre"])
-        for nm in nombres_matriz:
-            s = 2.0 if alias_n.get(kd) == _norm(nm) else _similitud(td, _tokens(nm))
-            cand.append((s, kd, nm))
-    cand.sort(key=lambda x: -x[0])
-
-    usados_d, usados_m, res, inc = set(), set(), {}, []
-    for s, kd, nm in cand:
-        if s < UMBRAL_EMPAREJAMIENTO:
-            break
-        if kd in usados_d or nm in usados_m:
+    grupos = {}
+    for n, f in _filas(wb, "Grupos"):
+        g, turno = _txt(f["Grupo"]), _norm(f["Turno"])
+        ini, ult = _minutos(f["Primera hora"]), _minutos(f["Última hora"])
+        if g in grupos:
+            error("GRUPO_REPETIDO", f"Grupos, fila {n}: '{g}' está repetido.")
+        if turno not in TURNOS or ini not in inicios or ult not in fin_a_ini or ini > fin_a_ini.get(ult, -1):
+            error("GRUPO_INVALIDO", f"Grupos, fila {n} ({g}): turno u horas no coinciden con la hoja Periodos.")
             continue
-        res[nm] = kd
-        usados_d.add(kd)
-        usados_m.add(nm)
-        if 0.75 <= s < 0.95:
-            inc.append(Incidencia("AVISO", "EMPAREJADO_DUDOSO",
-                                  f"'{nm}' (Matriz) se emparejo con '{disp[kd]['nombre']}' (Disponibilidad), "
-                                  f"similitud {s:.2f}; verificar."))
-    sugerencias = {}
-    for nm in nombres_matriz:
-        if nm in res:
-            continue
-        mejores = sorted(((s, kd) for s, kd, n2 in cand if n2 == nm and kd not in usados_d), reverse=True)
-        if mejores and mejores[0][0] >= 0.5:
-            sugerencias[nm] = (f"Parecido a '{disp[mejores[0][1]]['nombre']}' en Disponibilidad "
-                               f"(similitud {mejores[0][0]:.2f}); si es la misma persona, agrega "
-                               f"ALIAS_PROFESORES['{disp[mejores[0][1]]['nombre']}'] = '{nm}'.")
-    for kd, d in disp.items():
-        if kd not in usados_d:
-            inc.append(Incidencia("AVISO", "BLOQUE_SIN_PAREJA",
-                                  f"El bloque '{d['nombre']}' de Disponibilidad no corresponde a nadie en la Matriz."))
-    return res, sugerencias, inc
+        grado = (re.search(r"(\d+)\s*-\s*\d+", g) or [None, ""])[1]
+        grupos[g] = dict(turno=turno, grado=grado, cuatrimestre=_txt(f["Cuatrimestre"]),
+                         ventana=(ini, fin_a_ini[ult]))
 
+    profes = {}
+    for n, f in _filas(wb, "Profesores"):
+        nombre = _txt(f["Profesor"])
+        if _norm(nombre) in profes:
+            error("PROF_REPETIDO", f"Profesores, fila {n}: '{nombre}' está repetido.")
+        profes[_norm(nombre)] = nombre
 
-def _reasignar_grupos_con_previo(df, disp_raw, pares):
-    """leer_matriz reparte los grupos de una fila entre varios profesores por orden de columna,
-    pero la hoja Disponibilidad ya trae un horario previo (celdas con texto 'ITI 2-1').
-    Si ese horario indica otro reparto, se permutan los grupos de esa fila (las horas por
-    grupo son iguales dentro de una fila, asi que no cambia ninguna carga)."""
-    inc, df = [], df.copy()
-    previo = {nm: Counter(_norm(t) for _, t in disp_raw[kd]["previo"]) for nm, kd in pares.items()}
-    sin_evidencia = []
-    for fila, g in df[~df["pseudo"]].groupby("fila"):
-        grupos = list(g["grupo"])
-        if len(g) < 2 or len(set(grupos)) < 2 or len(grupos) > 6:
+    filas = []
+    for n, f in _filas(wb, "Materias"):
+        g, materia, horas, prof = _txt(f["Grupo"]), _txt(f["Materia"]), f["Horas por semana"], _txt(f["Profesor"])
+        if g not in grupos:
+            error("GRUPO_DESCONOCIDO", f"Materias, fila {n}: el grupo '{g}' no está en la hoja Grupos.")
             continue
-        idx = list(g.index)
+        if not materia or not _es_num(horas) or horas <= 0 or horas != int(horas):
+            error("MATERIA_INVALIDA", f"Materias, fila {n}: falta la materia o las horas no son un entero positivo.")
+            continue
+        pseudo = not prof
+        if pseudo:
+            prof = f"(sin asignar: {materia} / {g})"
+            inc.append(Incidencia("AVISO", "SIN_PROFESOR",
+                                  f"Materias, fila {n}: '{materia}' de {g} no tiene profesor."))
+        elif _norm(prof) not in profes:
+            error("PROF_DESCONOCIDO", f"Materias, fila {n}: '{prof}' no está en la hoja Profesores.")
+            continue
+        filas.append(dict(profesor=profes.get(_norm(prof), prof), grupo=g, materia=materia, horas=int(horas),
+                          turno=grupos[g]["turno"], grado=grupos[g]["grado"],
+                          cuatrimestre=grupos[g]["cuatrimestre"], pseudo=pseudo))
 
-        def puntaje(perm):
-            return sum(previo.get(df.at[i, "profesor"], Counter()).get(_norm(gr), 0)
-                       for i, gr in zip(idx, perm))
-        mejor = max(itertools.permutations(grupos), key=lambda perm: (puntaje(perm), perm == tuple(grupos)))
-        if puntaje(mejor) == 0:
-            if any(df.at[i, "profesor"] in pares for i in idx):
-                sin_evidencia.append(f"fila {fila} ({g['materia'].iloc[0]})")
+    dias = {_norm(d): i for i, d in enumerate(DIAS_ETIQUETA)}
+    fijos: dict = defaultdict(dict)
+    for n, f in _filas(wb, "Actividades_fijas"):
+        g, act = _txt(f["Grupo"]), _txt(f["Actividad"])
+        dia, ini = dias.get(_norm(f["Día"])), _minutos(f["Inicio"])
+        if g not in grupos or not act or dia is None or ini not in inicios:
+            error("FIJA_INVALIDA", f"Actividades_fijas, fila {n}: grupo, actividad, día u hora inválidos.")
+        elif (dia, ini) in fijos[g]:
+            error("FIJA_ENCIMADA", f"Actividades_fijas, fila {n}: {g} ya tiene una actividad a esa hora.")
+        else:
+            fijos[g][(dia, ini)] = act
+
+    disp = {k: dict(nombre=v, slots=set(), pseudo=False) for k, v in profes.items()}
+    vistos, inventados, vacios = set(), Counter(), Counter()
+    for n, f in _filas(wb, "Disponibilidad"):
+        nombre, ini = _txt(f["Profesor"]), _minutos(f["Inicio"])
+        k = _norm(nombre)
+        if k not in profes or ini not in inicios:
+            error("DISP_INVALIDA", f"Disponibilidad, fila {n}: profesor u hora desconocidos ('{nombre}').")
             continue
-        if list(mejor) != grupos:
-            for i, gr in zip(idx, mejor):
-                df.at[i, "grupo"] = gr
-                df.at[i, "grado"] = (re.search(r"(\d+)\s*-\s*\d+", gr) or [None, ""])[1]
-            inc.append(Incidencia("INFO", "GRUPOS_REASIGNADOS",
-                                  f"Fila {fila} ({g['materia'].iloc[0]}): grupos repartidos segun el horario previo: "
-                                  + "; ".join(f"{df.at[i, 'profesor']} -> {gr}" for i, gr in zip(idx, mejor))))
-    if sin_evidencia:
-        inc.append(Incidencia("AVISO", "REPARTO_GRUPOS_SIN_CONFIRMAR",
-                              "Reparto de grupos por orden de columna (el horario previo no lo confirma): "
-                              + ", ".join(sin_evidencia)))
-    return df, inc
+        if (k, ini) in vistos:
+            error("DISP_REPETIDA", f"Disponibilidad, fila {n}: renglón repetido para {nombre}.")
+        vistos.add((k, ini))
+        for d, columna in enumerate(ENCABEZADOS["Disponibilidad"][2:]):
+            codigo = _txt(f[columna]).upper()
+            if codigo in CODIGOS_DISPONIBLE:
+                disp[k]["slots"].add((d, ini))
+            elif not codigo:
+                vacios[k] += 1
+            elif codigo not in CODIGOS_NO_DISPONIBLE:
+                error("CODIGO_INVALIDO", f"Disponibilidad, fila {n}: '{codigo}' no es D, N, D* ni N*.")
+            if codigo.endswith("*"):
+                inventados[k] += 1
+    con_carga = {_norm(r["profesor"]) for r in filas if not r["pseudo"]}
+    for k in sorted(con_carga):
+        faltan = vacios[k] + 5 * sum((k, i) not in vistos for i in inicios)
+        if not any(v[0] == k for v in vistos):
+            del disp[k]                     # construir_problema lo reporta como PROF_SIN_DISP
+        elif faltan:
+            inc.append(Incidencia("AVISO", "SIN_DATO",
+                                  f"{profes[k]}: {faltan} periodos sin dato (se toman como no disponibles)."))
+    if inventados:
+        inc.append(Incidencia("AVISO", "DATOS_DE_PRUEBA",
+                              f"{sum(inventados.values())} celdas de disponibilidad de {len(inventados)} profesores "
+                              "son inventadas (D*/N*); el horario no es oficial."))
+    for r in filas:
+        if r["pseudo"]:
+            universo = {(d, i) for d in range(5) for i in inicios}
+            disp[_norm(r["profesor"])] = dict(nombre=r["profesor"], slots=universo, pseudo=True)
+
+    columnas = ["profesor", "grupo", "grado", "turno", "materia", "horas", "cuatrimestre", "pseudo"]
+    return dict(clases_df=pd.DataFrame(filas, columns=columnas), disp=disp, periodos=periodos,
+                incidencias_previas=inc, fijos=dict(fijos),
+                ventanas={g: v["ventana"] for g, v in grupos.items()})
 
 
 # ----------------------------------------------------------------------------
@@ -439,6 +255,7 @@ class Problema:
     motivo_aristas: np.ndarray      # (E,) 0 = profesor, 1 = grupo, 2 = ambos
     vecinos: list                   # vecinos[gen] = np.ndarray de genes en conflicto
     incidencias: list = field(default_factory=list)
+    fijos: list = field(default_factory=list)   # [(grupo, slot, actividad)]: Inglés, etc.
 
     @property
     def n_genes(self) -> int:
@@ -490,6 +307,11 @@ class Problema:
         if grupo is not None:
             df = df[df["grupo"] == grupo]
             celda = df["materia"] + " - " + df["profesor"]
+            extra = pd.DataFrame(
+                [dict(dia=DIAS_ETIQUETA[self.slot_dia[s]], periodo=self.slot_labels[s].split(" ", 1)[1],
+                      celda=act) for g, s, act in self.fijos if g == grupo])
+            df = pd.concat([df.assign(celda=celda), extra], ignore_index=True)
+            celda = df["celda"]
         elif profesor is not None:
             df = df[df["profesor"] == profesor]
             celda = df["materia"] + " - " + df["grupo"]
@@ -517,9 +339,8 @@ class Problema:
             f"Aristas de conflicto : {e}  (densidad {dens:.3f})",
             f"Espacio de busqueda  : ~10^{log10:.0f} individuos",
             "Carga por grupo      : " + ", ".join(
-                f"{g} {int(h)}/{sum(t == tu for t in self.slot_turno) // 5 * 5}"
-                for g, h, tu in self.clases.groupby("grupo").agg(h=("horas", "sum"), t=("turno", "first")).reset_index()
-                [["grupo", "h", "t"]].itertuples(index=False)),
+                f"{g} {int(h)}+{sum(x[0] == g for x in self.fijos)} fijas"
+                for g, h in self.clases.groupby("grupo")["horas"].sum().items()),
             f"Incidencias          : {len(self.errores)} errores, "
             f"{sum(i.nivel == 'AVISO' for i in self.incidencias)} avisos, "
             f"{sum(i.nivel == 'INFO' for i in self.incidencias)} info",
@@ -532,10 +353,14 @@ class Problema:
 # ----------------------------------------------------------------------------
 # Construccion del problema (validacion + grafos)
 # ----------------------------------------------------------------------------
-def construir_problema(clases_df, disp, periodos, incidencias_previas=(), sugerencias=None) -> Problema:
-    """clases_df: salida de leer_matriz. disp[clave_norm_profesor] = {"nombre", "slots", ["pseudo"]}."""
+def construir_problema(clases_df, disp, periodos, incidencias_previas=(), fijos=None,
+                       ventanas=None) -> Problema:
+    """clases_df: una fila por (profesor, grupo, materia).
+    disp[clave_norm_profesor] = {"nombre", "slots": {(dia, minuto_inicio)}, ["pseudo"]}.
+    fijos[grupo] = {(dia, minuto_inicio): actividad}: periodos que el grupo ya tiene ocupados.
+    ventanas[grupo] = (primer_inicio, último_inicio); sin ventana se usa el turno del grupo."""
     inc = list(incidencias_previas)
-    sugerencias = sugerencias or {}
+    fijos, ventanas = fijos or {}, ventanas or {}
     df = clases_df.copy()
     df["prof_key"] = df["profesor"].map(_norm)
     df["materia_key"] = df["materia"].map(_norm)
@@ -577,47 +402,67 @@ def construir_problema(clases_df, disp, periodos, incidencias_previas=(), sugere
     for k in sorted(set(clases["prof_key"]) - set(disp)):
         nombre = clases.loc[clases["prof_key"] == k, "profesor"].iloc[0]
         h = int(clases.loc[clases["prof_key"] == k, "horas"].sum())
-        sug = " " + sugerencias[nombre] if nombre in sugerencias else ""
         inc.append(Incidencia("ERROR", "PROF_SIN_DISP",
-                              f"'{nombre}' tiene {h} h asignadas pero no tiene bloque en Disponibilidad.{sug}"))
+                              f"'{nombre}' tiene {h} h asignadas pero no tiene disponibilidad capturada."))
     con_carga = set(clases["prof_key"])
     for k, v in disp.items():
         if k not in con_carga and not v.get("pseudo"):
-            inc.append(Incidencia("INFO", "PROF_SIN_CARGA",
-                                  f"'{v['nombre']}' esta en la Matriz pero no tiene horas asignadas."))
+            inc.append(Incidencia("INFO", "PROF_SIN_CARGA", f"'{v['nombre']}' no tiene horas asignadas."))
+
+    # --- periodos que puede usar cada grupo (ventana menos actividades fijas) ---
+    libres_grupo = {}
+    for gid, g in clases.groupby("grupo"):
+        if gid in ventanas:
+            ini, ult = ventanas[gid]
+            ventana = [i for i, (_, m) in enumerate(slots) if ini <= m <= ult]
+        else:
+            ventana = slots_turno[g["turno"].iloc[0]]
+        ocupados = fijos.get(gid, {})
+        libres_grupo[gid] = [i for i in ventana if slots[i] not in ocupados]
 
     # --- dominios por clase ------------------------------------------------
     dom_clase = {}
     for r in clases.itertuples():
         s_prof = disp.get(r.prof_key, {"slots": set()})["slots"]
-        permitidos = [i for i in slots_turno[r.turno] if slots[i] in s_prof]
+        permitidos = [i for i in libres_grupo[r.grupo] if slots[i] in s_prof]
         dom_clase[r.clase_id] = np.array(permitidos, dtype=np.int32)
         if r.prof_key in disp and len(permitidos) < r.horas:
             inc.append(Incidencia("ERROR", "CLASE_SIN_SLOTS",
                                   f"{r.profesor} / {r.grupo} / {r.materia}: necesita {r.horas} h pero solo tiene "
-                                  f"{len(permitidos)} periodos disponibles en turno {r.turno}."))
+                                  f"{len(permitidos)} periodos posibles."))
+
+    # --- cada materia debe caber con el máximo diario ---------------------
+    for (gid, _), g in clases.groupby(["grupo", "materia"]):
+        posibles = set().union(*(set(dom_clase[c].tolist()) for c in g["clase_id"]))
+        por_dia = Counter(slots[i][0] for i in posibles)
+        cabe = sum(min(n, MAX_HORAS_MATERIA_DIA) for n in por_dia.values())
+        horas = int(g["horas"].sum())
+        if posibles and cabe < horas <= len(posibles):
+            inc.append(Incidencia("ERROR", "MATERIA_SIN_DIAS",
+                                  f"{gid} / {g['materia'].iloc[0]}: necesita {horas} h pero con máximo "
+                                  f"{MAX_HORAS_MATERIA_DIA} por día solo caben {cabe}."))
 
     # --- chequeos de carga agregada ---------------------------------------
-    for (k, t), g in clases[~clases["pseudo"]].groupby(["prof_key", "turno"]):
+    for k, g in clases[~clases["pseudo"]].groupby("prof_key"):
         if k not in disp:
             continue
-        libres = sum(1 for i in slots_turno[t] if slots[i] in disp[k]["slots"])
-        carga = int(g["horas"].sum())
+        posibles = set().union(*(set(dom_clase[c].tolist()) for c in g["clase_id"]))
+        carga, libres = int(g["horas"].sum()), len(posibles)
         if carga > libres:
             inc.append(Incidencia("ERROR", "PROF_SOBRECARGA",
-                                  f"{g['profesor'].iloc[0]}: {carga} h en turno {t} pero solo {libres} periodos disponibles."))
+                                  f"{g['profesor'].iloc[0]}: {carga} h pero solo {libres} periodos posibles."))
         elif libres and carga / libres > 0.75:
             inc.append(Incidencia("AVISO", "PROF_AJUSTADO",
-                                  f"{g['profesor'].iloc[0]}: {carga} h sobre {libres} periodos disponibles en {t} "
+                                  f"{g['profesor'].iloc[0]}: {carga} h sobre {libres} periodos posibles "
                                   f"({carga / libres:.0%}); poca holgura."))
     for gid, g in clases.groupby("grupo"):
-        t = g["turno"].iloc[0]
-        cap, carga = len(slots_turno[t]), int(g["horas"].sum())
+        cap, carga = len(libres_grupo[gid]), int(g["horas"].sum())
         if carga > cap:
-            inc.append(Incidencia("ERROR", "GRUPO_SOBRECARGA", f"{gid}: {carga} h/semana pero el turno solo tiene {cap} periodos."))
+            inc.append(Incidencia("ERROR", "GRUPO_SOBRECARGA",
+                                  f"{gid}: {carga} h/semana pero solo quedan {cap} periodos libres."))
         elif cap and carga / cap > 0.85:
             inc.append(Incidencia("AVISO", "GRUPO_LLENO",
-                                  f"{gid}: usa {carga}/{cap} periodos ({carga / cap:.0%}); sera dificil evitar huecos."))
+                                  f"{gid}: usa {carga}/{cap} periodos libres ({carga / cap:.0%})."))
 
     # --- sesiones (genes) --------------------------------------------------
     filas, dominios = [], []
@@ -682,30 +527,15 @@ def construir_problema(clases_df, disp, periodos, incidencias_previas=(), sugere
                     slots=slots, slot_labels=slot_labels, slot_dia=slot_dia, slot_periodo=slot_periodo,
                     slot_bloque=slot_bloque, slot_turno=slot_turno, dominios=dominios, mascara=mascara,
                     G_asignacion=G_asig, G_disp=G_disp, G_conflictos=G_conf, aristas=aristas,
-                    motivo_aristas=motivo_ar, vecinos=vecinos, incidencias=inc)
+                    motivo_aristas=motivo_ar, vecinos=vecinos, incidencias=inc,
+                    fijos=[(g, idx_slot[s], act) for g, d in fijos.items() for s, act in d.items()
+                           if s in idx_slot])
 
 
-def cargar_problema(path, alias=None, estricto: bool = False, hoja_matriz: str = HOJA_MATRIZ,
-                    hoja_disponibilidad: str = HOJA_DISPONIBILIDAD) -> Problema:
-    """Lee el libro de Excel y devuelve el Problema.
-    alias: {"nombre en Disponibilidad": "nombre en Matriz"} (se suma a ALIAS_PROFESORES).
+def cargar_problema(path, estricto: bool = False) -> Problema:
+    """Lee la plantilla de Excel y devuelve el Problema.
     estricto=True lanza ValueError si hay errores de datos."""
-    df, nombres_matriz, inc = leer_matriz(path, hoja_matriz)
-    disp_raw, periodos, inc_d = leer_disponibilidad(path, hoja_disponibilidad)
-    alias_total = {**ALIAS_PROFESORES, **(alias or {})}
-    pares, sugerencias, inc_e = emparejar_profesores(nombres_matriz, disp_raw, alias_total)
-
-    disp = {}
-    for nm, kd in pares.items():
-        disp[_norm(nm)] = dict(nombre=nm, slots=disp_raw[kd]["slots"], bloque=disp_raw[kd]["nombre"],
-                               estados=disp_raw[kd]["estados"], previo=disp_raw[kd]["previo"], pseudo=False)
-    universo = {(d, ini) for d in range(5) for ini, _ in periodos}
-    for r in df[df["pseudo"]].itertuples():
-        disp[_norm(r.profesor)] = dict(nombre=r.profesor, slots=universo, pseudo=True)
-
-    df, inc_g = _reasignar_grupos_con_previo(df, disp_raw, pares)
-    p = construir_problema(df, disp, periodos, inc + inc_d + inc_e + inc_g, sugerencias)
-    p.emparejamiento = pares  # type: ignore[attr-defined]
+    p = construir_problema(**leer_plantilla(path))
     if estricto and p.errores:
         raise ValueError("Datos con errores:\n" + "\n".join(str(e) for e in p.errores))
     return p
@@ -769,13 +599,10 @@ def dibujar_disponibilidad(p: Problema, ruta: str) -> None:
 # ----------------------------------------------------------------------------
 def _main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Carga y valida los datos del problema de horarios.")
-    ap.add_argument("excel", help="libro con las hojas 'Matriz ITI' y 'Disponibilidad'")
+    ap.add_argument("excel", nargs="?", default="Plantilla_Horarios.xlsx")
     ap.add_argument("--dibujar", metavar="CARPETA", help="guarda PNG de los grafos en esta carpeta")
-    ap.add_argument("--alias", action="append", default=[], metavar="'NOMBRE EN DISPONIBILIDAD=NOMBRE EN MATRIZ'",
-                    help="empareja a mano un profesor (se puede repetir)")
     a = ap.parse_args(argv)
-    alias = dict(x.split("=", 1) for x in a.alias)
-    p = cargar_problema(a.excel, alias=alias)
+    p = cargar_problema(a.excel)
     print(p.resumen())
     if a.dibujar:
         import os

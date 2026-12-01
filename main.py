@@ -42,35 +42,38 @@ def imprimir_resumen(resultado: ResultadoGA, evaluador: Evaluador,
     return factible
 
 
-def _parsear_aliases(items: list[str]) -> dict[str, str]:
-    alias = {}
-    for item in items:
-        origen, separador, destino = item.partition("=")
-        if not separador or not origen.strip() or not destino.strip():
-            raise ValueError("Cada alias debe tener formato DISPONIBILIDAD=MATRIZ")
-        alias[origen.strip()] = destino.strip()
-    return alias
+def imprimir_horario(problema: Problema, individuo, grupo: str) -> None:
+    """Imprime día por día el horario de un grupo, con sus actividades fijas."""
+    tabla = problema.tabla(individuo, grupo=grupo)
+    print(f"\n=== HORARIO {grupo} ===")
+    for dia in tabla.columns:
+        print(dia)
+        for periodo, celda in tabla[dia].dropna().items():
+            print(f"  {periodo:<12} {celda}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("excel", help="Ruta al libro de horarios")
+    parser.add_argument("excel", nargs="?", default="Plantilla_Horarios.xlsx",
+                        help="Plantilla de datos")
     parser.add_argument("--semilla", type=int, default=42)
     parser.add_argument("--poblacion", type=int, default=40)
     parser.add_argument("--generaciones", type=int, default=50)
-    parser.add_argument(
-        "--alias", action="append", default=[], metavar="DISPONIBILIDAD=MATRIZ",
-        help="Equivalencia de nombres confirmada; se puede repetir",
-    )
+    parser.add_argument("--grupo", action="append", default=[],
+                        help="Muestra el horario de un grupo, p. ej. \"ITI 2-1\" (se puede repetir)")
     args = parser.parse_args(argv)
 
     try:
-        alias = _parsear_aliases(args.alias)
-        problema = cargar_problema(args.excel, alias=alias, estricto=True)
+        problema = cargar_problema(args.excel, estricto=True)
+        desconocidos = set(args.grupo) - set(problema.clases["grupo"])
+        if desconocidos:
+            raise ValueError(f"Grupo desconocido: {', '.join(sorted(desconocidos))}")
         print(problema.resumen())
         resultado, evaluador, duracion = ejecutar(
             problema, args.semilla, args.poblacion, args.generaciones)
         factible = imprimir_resumen(resultado, evaluador, duracion)
+        for grupo in args.grupo:
+            imprimir_horario(problema, resultado.mejor, grupo)
         return 0 if factible else 2
     except (OSError, ValueError) as exc:
         print(f"No se pudo ejecutar el algoritmo genético: {exc}")

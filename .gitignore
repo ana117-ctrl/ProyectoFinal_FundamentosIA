@@ -1,8 +1,13 @@
-# Reglas del archivo gitignore existente, con el nombre reconocido por Git.
-# Esto no deja de versionar los archivos venv que ya estaban en el repositorio.
+# Entorno virtual (cada quien crea el suyo)
 venv/
 .venv/
+
+# Python
 __pycache__/
 *.pyc
+
+# Salidas generadas
 graficos/
+
+# Archivos temporales de Excel
 ~$*.xlsx

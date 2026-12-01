@@ -35,13 +35,22 @@ class TestMain(unittest.TestCase):
                     "--generaciones", "2",
                 ])
 
-        cargar.assert_called_once_with("demo.xlsx", alias={}, estricto=True)
+        cargar.assert_called_once_with("demo.xlsx", estricto=True)
         self.assertEqual(codigo, 0)
         self.assertIn("Fitness (a maximizar):", salida.getvalue())
         self.assertIn("Restricciones duras:", salida.getvalue())
         self.assertIn("Penalización total:", salida.getvalue())
         self.assertIn("Generaciones:          2", salida.getvalue())
         self.assertIn("Tiempo de ejecución:", salida.getvalue())
+
+    def test_muestra_el_horario_de_un_grupo(self):
+        salida = StringIO()
+        with patch("main.cargar_problema", return_value=problema_prueba()):
+            with redirect_stdout(salida):
+                codigo = main(["demo.xlsx", "--poblacion", "6", "--generaciones", "2", "--grupo", "A"])
+        self.assertEqual(codigo, 0)
+        self.assertIn("=== HORARIO A ===", salida.getvalue())
+        self.assertIn("X - P", salida.getvalue())
 
     def test_informa_error_de_datos_y_no_ejecuta_el_algoritmo(self):
         salida = StringIO()

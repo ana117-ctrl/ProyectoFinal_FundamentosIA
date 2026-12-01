@@ -218,7 +218,6 @@ def main(argv: list[str] | None = None) -> int:
         "--sintetico", action="store_true",
         help="Usa un problema sintético pequeño; no necesita el libro Excel",
     )
-    parser.add_argument("--alias", action="append", default=[], metavar="DISPONIBILIDAD=MATRIZ")
     parser.add_argument("--poblaciones", nargs="+", type=int, default=[20, 40])
     parser.add_argument("--tasas-cruce", nargs="+", type=float, default=[0.8])
     parser.add_argument("--tasas-mutacion", nargs="+", type=float, default=[0.2])
@@ -237,15 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             problema = crear_problema_sintetico()
             dataset = "sintetico-integracion (2 grupos, 8 sesiones)"
         else:
-            ruta_excel = args.excel or "Horarios EneAbr18.xlsx"
-            alias = {}
-            for item in args.alias:
-                origen, separador, destino = item.partition("=")
-                if not separador or not origen.strip() or not destino.strip():
-                    raise ValueError(
-                        "Cada alias debe tener formato DISPONIBILIDAD=MATRIZ.")
-                alias[origen.strip()] = destino.strip()
-            problema = cargar_problema(ruta_excel, alias=alias, estricto=True)
+            ruta_excel = args.excel or "Plantilla_Horarios.xlsx"
+            problema = cargar_problema(ruta_excel, estricto=True)
             dataset = f"excel:{ruta_excel}"
 
         print(f"Dataset de las corridas: {dataset}")

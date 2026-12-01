@@ -2,7 +2,7 @@
 
 Un individuo es un ndarray int32: individuo[i] es el slot de la sesión i.
 Profesor, grupo, materia y horas NO evolucionan. El fitness se maximiza.
-Ejemplo: python ga.py "Horarios EneAbr18.xlsx" --semilla 42
+Ejemplo: python ga.py Plantilla_Horarios.xlsx --semilla 42
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from datos import Problema, cargar_problema
+from datos import MAX_HORAS_MATERIA_DIA, Problema, cargar_problema
 
 
 def _entero(valor, minimo=0):
@@ -55,6 +55,20 @@ class AlgoritmoGenetico:
                     or np.any(d < 0) or np.any(d >= problema.n_slots)):
                 raise ValueError(f'Dominio vacío o inválido para la sesión {i}')
         self.problema = problema
+        # Datos para las reglas por día (máximo diario y horas seguidas).
+        claves = list(zip(problema.sesiones['grupo'], problema.sesiones['materia']))
+        por_materia = {}
+        for i, c in enumerate(claves):
+            por_materia.setdefault(c, []).append(i)
+        self._materia = [por_materia[c] for c in claves]     # sesiones de la materia de i
+        self._grupo = np.unique(problema.sesiones['grupo'].to_numpy(dtype=str),
+                                return_inverse=True)[1]
+        self._dia = problema.slot_dia.tolist()
+        # _seguidos[s][t]: mismo día, periodos contiguos y sin receso entre ellos.
+        dia, per, bloque = (np.asarray(x, dtype=int) for x in
+                            (problema.slot_dia, problema.slot_periodo, problema.slot_bloque))
+        self._seguidos = ((dia[:, None] == dia) & (bloque[:, None] == bloque)
+                          & (np.abs(per[:, None] - per) == 1)).tolist()
         self.rng = np.random.default_rng(semilla)
         self.fitness = fitness if fitness is not None else self.fitness_prueba
 
@@ -83,6 +97,69 @@ class AlgoritmoGenetico:
         conteo = np.bincount(slots[slots >= 0], minlength=self.problema.n_slots)
         return conteo[self.problema.dominios[gen]]
 
+    def _costes_materia(self, individuo, gen):
+        """Coste de cada slot del dominio según las otras horas de la misma materia:
+        0.9 si ese día ya tiene el máximo; 0.01 si quedaría separada de la otra hora.
+        Suman menos que 1, así que nunca compensan agregar un choque."""
+        por_dia = {}
+        for j in self._materia[gen]:
+            t = int(individuo[j])
+            if j != gen and t >= 0:
+                por_dia.setdefault(self._dia[t], []).append(t)
+        costes = []
+        for s in self.problema.dominios[gen].tolist():
+            otras = por_dia.get(self._dia[s], ())
+            if len(otras) >= MAX_HORAS_MATERIA_DIA:
+                costes.append(0.9)
+            elif len(otras) == 1 and not self._seguidos[s][otras[0]]:
+                costes.append(0.01)
+            else:
+                costes.append(0.0)
+        return np.array(costes)
+
+    def _coste_materia(self, a, genes):
+        """Incumplimiento de las reglas por día de una materia (a es una lista)."""
+        por_dia = {}
+        for j in genes:
+            por_dia.setdefault(self._dia[a[j]], []).append(a[j])
+        coste = 0.0
+        for slots in por_dia.values():
+            if len(slots) > MAX_HORAS_MATERIA_DIA:
+                coste += 0.9 * (len(slots) - MAX_HORAS_MATERIA_DIA)
+            elif len(slots) == 2 and not self._seguidos[slots[0]][slots[1]]:
+                coste += 0.01
+        return coste
+
+    def _intercambiar_para_mejorar(self, individuo):
+        """Intercambia horas dentro de un grupo para cumplir las reglas por día: en un
+        grupo sin periodos libres, mover una sola sesión siempre provoca un choque."""
+        p = self.problema
+        a = individuo.tolist()
+        for i in self.rng.permutation(len(a)).tolist():
+            if not self._coste_materia(a, self._materia[i]):
+                continue
+            for j in self.rng.permutation(np.flatnonzero(self._grupo == self._grupo[i])).tolist():
+                si, sj = a[i], a[j]
+                if (si == sj or self._materia[i] is self._materia[j]
+                        or not (p.mascara[i, sj] and p.mascara[j, si])):
+                    continue
+                antes = (self._coste_materia(a, self._materia[i])
+                         + self._coste_materia(a, self._materia[j]))
+                a[i], a[j] = sj, si
+                cambio = (self._coste_materia(a, self._materia[i])
+                          + self._coste_materia(a, self._materia[j])) - antes
+                if cambio < -1e-9:
+                    choques = (np.count_nonzero(individuo[p.vecinos[i]] == sj)
+                               + np.count_nonzero(individuo[p.vecinos[j]] == si)
+                               - np.count_nonzero(individuo[p.vecinos[i]] == si)
+                               - np.count_nonzero(individuo[p.vecinos[j]] == sj) - 2)
+                    # i y j son del mismo grupo: cada una veía a la otra antes de moverse.
+                    if choques + cambio < -1e-9:
+                        individuo[i], individuo[j] = sj, si
+                        break
+                a[i], a[j] = si, sj
+        return individuo
+
     def _orden(self):
         # Azar para empates; primero sesiones con pocos slots y muchos conflictos.
         return sorted(self.rng.permutation(self.problema.n_genes).tolist(),
@@ -93,7 +170,7 @@ class AlgoritmoGenetico:
         a = np.full(self.problema.n_genes, -1, dtype=np.int32)
         for i in self._orden():
             d = self.problema.dominios[i]
-            costes = self._costes(a, i)
+            costes = self._costes(a, i) + self._costes_materia(a, i)
             a[i] = self.rng.choice(d[costes == costes.min()])
         return self.reparar(a)
 
@@ -164,7 +241,7 @@ class AlgoritmoGenetico:
             cambios = 0
             for i in self.rng.permutation(len(a)):
                 d = self.problema.dominios[i]
-                costes = self._costes(a, i)
+                costes = self._costes(a, i) + self._costes_materia(a, i)
                 actual = costes[np.flatnonzero(d == a[i])[0]]
                 minimo = costes.min()
                 if minimo < actual:
@@ -172,7 +249,7 @@ class AlgoritmoGenetico:
                     cambios += 1
             if not cambios:
                 break
-        return a
+        return self._intercambiar_para_mejorar(a) if pasadas else a
 
     def ejecutar(self, poblacion=40, generaciones=100, tasa_cruce=0.8,
                  tasa_mutacion=0.2, elitismo=2, torneo=3,
@@ -221,21 +298,13 @@ class AlgoritmoGenetico:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('excel')
+    parser.add_argument('excel', nargs='?', default='Plantilla_Horarios.xlsx')
     parser.add_argument('--semilla', type=int, default=42)
     parser.add_argument('--poblacion', type=int, default=40)
     parser.add_argument('--generaciones', type=int, default=50)
-    parser.add_argument('--alias', action='append', default=[], metavar='DISPONIBILIDAD=MATRIZ',
-                        help='Sólo usar equivalencias de nombres confirmadas')
     args = parser.parse_args(argv)
     try:
-        alias = {}
-        for item in args.alias:
-            origen, separador, destino = item.partition('=')
-            if not separador or not origen.strip() or not destino.strip():
-                raise ValueError('Cada alias debe tener formato DISPONIBILIDAD=MATRIZ')
-            alias[origen.strip()] = destino.strip()
-        p = cargar_problema(args.excel, alias=alias, estricto=True)
+        p = cargar_problema(args.excel, estricto=True)
         # Los avisos, incluido el pseudo-profesor, siguen visibles al ejecutar.
         print(p.resumen())
         ga = AlgoritmoGenetico(p, semilla=args.semilla)
