@@ -10,7 +10,7 @@ Proyecto final de Fundamentos de IA: resolver el problema de horarios (*Universi
 | Núcleo del algoritmo genético (Oswaldo / Persona 2) | Implementado y probado | `ga.py`, `test_ga.py` |
 | Restricciones y fitness (Valeria / Persona 3) | Implementado y probado | `fitness.py`, `test_fitness.py` |
 | Ejecución y ajuste de parámetros (Emmanuel / Persona 4) | Implementado y probado | `main.py`, `experimentos.py`, `test_main.py`, `test_experimentos.py` |
-| Salida, validación y documentación (Persona 5) | Pendiente | |
+| Salida, validación y documentación (Liliana / Persona 5) | Implementado y probado | `salida.py`, `test_salida.py` |
 
 `datos.py` lee la plantilla de Excel, valida los datos y los representa con grafos. El diseño completo (plantilla, grafos, cromosoma y restricciones) está en [`diseno_cromosoma.md`](diseno_cromosoma.md).
 
@@ -139,6 +139,38 @@ paro anticipado al alcanzar ese fitness. Los CSV incluyen los resultados por
 semilla y el resumen por configuración. `resultados/` contiene la tanda
 sintética, hecha antes de agregar las dos últimas restricciones blandas; falta
 repetir el barrido con la plantilla.
+
+### Salida, validación y exportación — Liliana
+
+`salida.py` valida de forma independiente el horario generado y lo exporta a un
+libro de Excel formateado (`.xlsx`) sin modificar ninguno de los módulos
+anteriores.
+
+```bash
+python salida.py                                                                # genera horario_generado.xlsx
+python salida.py --semillas 42 43 44 --poblacion 45 --generaciones 70           # compara semillas y exporta la mejor
+python salida.py --salida mi_horario.xlsx --separar-profesores                  # añade 1 hoja individual por profesor
+python salida.py --solo-validar                                                 # solo muestra el reporte de validación
+python -m unittest test_salida -v                                               # pruebas del módulo
+```
+
+**Validación independiente (`validar_horario`).** Comprueba directamente sobre
+el cromosoma y `datos.Problema` las restricciones duras **H1–H6**
+(disponibilidad, dominios/ventana del grupo, no traslape con actividades fijas,
+horas semanales exactas, empalmes de profesor, empalmes de grupo y máximo
+diario por materia), y verifica que los conteos coincidan con
+`fitness.Evaluador`.
+
+**Hojas del libro Excel generado (`exportar_excel`):**
+
+| Hoja | Contenido |
+|---|---|
+| `Resumen` | Aviso si usa datos de prueba, métricas del AG, resumen de restricciones y tablas por grupo y por profesor con hipervínculos clicables a cada horario |
+| `Validacion` | Lista de verificación independiente H1–H6, detalle de violaciones (si hubiera) e incidencias de los datos de entrada |
+| `Graficas` | Curva de convergencia del AG, carga horaria/huecos por grupo y carga/huecos de profesores |
+| `Horario_General` | Tabla plana con filtros de todas las sesiones programadas y actividades fijas |
+| `ITI 1-1` … `ITI 8-2` | Una hoja por cada grupo con cuadrícula periodo × día, colores únicos por materia, recesos, actividades fijas, leyenda y tabla resumen de materias |
+| `Profesores` | Cuadrículas de los profesores con carga (y hojas individuales `P_...` con `--separar-profesores`) |
 
 ### Núcleo del AG — Oswaldo
 
@@ -308,6 +340,7 @@ La lista completa de atributos y funciones está en la sección 5 de [`diseno_cr
 ├── fitness.py               # restricciones duras/blandas, pesos y fitness
 ├── main.py                  # ejecución integrada
 ├── experimentos.py          # barrido de parámetros
+├── salida.py                # validación independiente y exportación a Excel
 ├── test_*.py                # pruebas
 ├── Plantilla_Horarios.xlsx  # datos que usa el programa (con datos de prueba)
 ├── Horarios EneAbr18.xlsx   # libro original, sólo como referencia

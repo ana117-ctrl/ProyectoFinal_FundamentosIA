@@ -1345,7 +1345,14 @@ def exportar_excel(
 
     destino = Path(ruta)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(destino)
+    try:
+        wb.save(destino)
+    except PermissionError as exc:
+        raise PermissionError(
+            f"No se pudo guardar '{destino}' porque el archivo está abierto en otro "
+            "programa (p. ej. Excel) o no tiene permisos de escritura. "
+            "Ciérralo o indica otra ruta con --salida."
+        ) from exc
     return destino
 
 

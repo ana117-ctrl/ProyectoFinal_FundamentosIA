@@ -266,6 +266,22 @@ class TestCLISalida(unittest.TestCase):
         self.assertEqual(codigo, 1)
         self.assertIn("PROF_SIN_DISP", buf.getvalue())
 
+    def test_cli_archivo_abierto_muestra_mensaje_claro(self):
+        p = crear_problema_controlado()
+        buf = StringIO()
+        with (
+            patch("salida.cargar_problema", return_value=p),
+            patch("openpyxl.Workbook.save", side_effect=PermissionError("locked")),
+            redirect_stdout(buf),
+        ):
+            codigo = main([
+                "demo.xlsx", "--salida", "abierto.xlsx",
+                "--semilla", "1", "--poblacion", "6", "--generaciones", "2",
+            ])
+        self.assertEqual(codigo, 1)
+        self.assertIn("está abierto", buf.getvalue())
+        self.assertIn("--salida", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
