@@ -168,6 +168,7 @@ class TestExportacionExcel(unittest.TestCase):
                 metadatos={"excel": "sintetico", "semilla": pack["semilla"], "duracion": 0.123},
                 separar_profesores=True,
                 historiales_semillas=pack["historiales"],
+                incluir_grafos=True,
             )
             self.assertTrue(salida.exists())
             wb = openpyxl.load_workbook(salida)
@@ -192,8 +193,8 @@ class TestExportacionExcel(unittest.TestCase):
             self.assertTrue(any("'A'!A1" in e for e in enlaces_res))
             self.assertTrue(any("'P_P'!A1" in e for e in enlaces_res))
 
-            # Verificar que la hoja Graficas contiene las 3 gráficas embebidas
-            self.assertEqual(len(wb["Graficas"]._images), 3)
+            # Verificar que la hoja Graficas contiene las 3 gráficas + 2 grafos del problema
+            self.assertEqual(len(wb["Graficas"]._images), 5)
 
             # Verificar ancho limpio de la columna C (Violaciones) en Validacion
             self.assertLessEqual(wb["Validacion"].column_dimensions["C"].width, 20)

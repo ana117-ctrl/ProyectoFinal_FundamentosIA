@@ -165,6 +165,12 @@ class TestGA(unittest.TestCase):
         with patch('ga.cargar_problema', side_effect=ValueError('PROF_SIN_DISP')), redirect_stdout(StringIO()):
             self.assertEqual(main(['demo.xlsx']), 1)
 
+    def test_factible_contempla_max_diario(self):
+        from ga import ResultadoGA
+        ind = np.zeros(4, dtype=np.int32)
+        self.assertTrue(ResultadoGA(ind, 0.0, (0.0,), 0, conflictos=0, max_diario=0).factible)
+        self.assertFalse(ResultadoGA(ind, -1000.0, (-1000.0,), 0, conflictos=0, max_diario=1).factible)
+
 
 if __name__ == '__main__':
     unittest.main()

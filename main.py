@@ -61,6 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--generaciones", type=int, default=50)
     parser.add_argument("--grupo", action="append", default=[],
                         help="Muestra el horario de un grupo, p. ej. \"ITI 2-1\" (se puede repetir)")
+    parser.add_argument("--exportar", default=None,
+                        help="Exporta el horario y validación a un archivo Excel (.xlsx)")
+    parser.add_argument("--separar-profesores", action="store_true",
+                        help="Con --exportar, añade una hoja individual por profesor")
+    parser.add_argument("--incluir-grafos", action="store_true",
+                        help="Con --exportar, incrusta los grafos de asignación y disponibilidad")
     args = parser.parse_args(argv)
 
     try:
@@ -74,6 +80,25 @@ def main(argv: list[str] | None = None) -> int:
         factible = imprimir_resumen(resultado, evaluador, duracion)
         for grupo in args.grupo:
             imprimir_horario(problema, resultado.mejor, grupo)
+        if args.exportar:
+            from salida import exportar_excel
+            ruta_final = exportar_excel(
+                problema,
+                resultado.mejor,
+                args.exportar,
+                resultado=resultado,
+                evaluador=evaluador,
+                metadatos={
+                    "excel": args.excel,
+                    "semilla": args.semilla,
+                    "poblacion": args.poblacion,
+                    "generaciones_max": args.generaciones,
+                    "duracion": duracion,
+                },
+                separar_profesores=args.separar_profesores,
+                incluir_grafos=args.incluir_grafos,
+            )
+            print(f"\nExcel generado en: {ruta_final}")
         return 0 if factible else 2
     except (OSError, ValueError) as exc:
         print(f"No se pudo ejecutar el algoritmo genético: {exc}")

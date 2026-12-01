@@ -40,7 +40,8 @@ def crear_problema_sintetico() -> Problema:
 
 
 def _validar_barrido(poblaciones, tasas_cruce, tasas_mutacion, generaciones,
-                     semillas, objetivos) -> None:
+                     semillas, objetivos, elitismo=None, torneo=3,
+                     fraccion_heuristica=0.5) -> None:
     if not poblaciones or any(p < 2 for p in poblaciones):
         raise ValueError("Cada tamaño de población debe ser al menos 2.")
     if not generaciones or any(g < 0 for g in generaciones):
@@ -56,15 +57,37 @@ def _validar_barrido(poblaciones, tasas_cruce, tasas_mutacion, generaciones,
         for objetivo in objetivos
     ):
         raise ValueError("Los objetivos deben ser finitos o 'ninguno'.")
+    if elitismo is not None and (elitismo < 0 or any(elitismo >= p for p in poblaciones)):
+        raise ValueError("El elitismo debe ser ≥ 0 y menor que cada tamaño de población.")
+    if torneo < 1:
+        raise ValueError("El tamaño de torneo debe ser al menos 1.")
+    if not 0 <= fraccion_heuristica <= 1:
+        raise ValueError("La fracción heurística debe estar entre 0 y 1.")
+
+
+def _promedio_historiales(corridas: list[tuple[int, tuple[float, ...]]]) -> list[float]:
+    """Promedia curvas de convergencia extendiendo con el último valor si una semilla paró antes."""
+    max_puntos = max(len(historial) for _, historial in corridas)
+    return [
+        float(np.mean([
+            historial[generacion] if generacion < len(historial) else historial[-1]
+            for _, historial in corridas
+        ]))
+        for generacion in range(max_puntos)
+    ]
 
 
 def ejecutar_barrido(problema: Problema, dataset: str, poblaciones: list[int],
                      tasas_cruce: list[float], tasas_mutacion: list[float],
                      generaciones: list[int], semillas: list[int],
-                     objetivos: list[float | None], salida: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+                     objetivos: list[float | None], salida: Path,
+                     elitismo: int | None = None, torneo: int = 3,
+                     fraccion_heuristica: float = 0.5) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Ejecuta combinaciones de parámetros, resume las corridas y guarda CSV/PNG."""
     _validar_barrido(
-        poblaciones, tasas_cruce, tasas_mutacion, generaciones, semillas, objetivos)
+        poblaciones, tasas_cruce, tasas_mutacion, generaciones, semillas, objetivos,
+        elitismo=elitismo, torneo=torneo, fraccion_heuristica=fraccion_heuristica,
+    )
     salida.mkdir(parents=True, exist_ok=True)
 
     combinaciones = list(product(
@@ -80,6 +103,7 @@ def ejecutar_barrido(problema: Problema, dataset: str, poblaciones: list[int],
         objetivo_texto = "ninguno" if objetivo is None else f"{objetivo:g}"
         clave = (poblacion, cruce, mutacion, max_generaciones, criterio, objetivo_texto)
         historiales[clave] = []
+        elites = min(2, poblacion - 1) if elitismo is None else elitismo
 
         for semilla in semillas:
             numero += 1
@@ -91,7 +115,9 @@ def ejecutar_barrido(problema: Problema, dataset: str, poblaciones: list[int],
                 generaciones=max_generaciones,
                 tasa_cruce=cruce,
                 tasa_mutacion=mutacion,
-                elitismo=min(2, poblacion - 1),
+                elitismo=elites,
+                torneo=torneo,
+                fraccion_heuristica=fraccion_heuristica,
                 objetivo=objetivo,
             )
             segundos = perf_counter() - inicio
@@ -102,13 +128,16 @@ def ejecutar_barrido(problema: Problema, dataset: str, poblaciones: list[int],
                 0.0 if valor == 0 else float(valor)
                 for valor in resultado.historial
             )
+            viol = evaluador.contar_violaciones(resultado.mejor)
+            duras_total = int(sum(viol["duras"].values()))
+            factible = duras_total == 0
 
             print(
                 f"Corrida {numero}/{total_corridas} | dataset={dataset} "
                 f"| semilla={semilla} | poblacion={poblacion} "
                 f"| cruce={cruce:g} | mutacion={mutacion:g} "
                 f"| paro={criterio}:{objetivo_texto} "
-                f"| fitness={fitness:.6f} "
+                f"| fitness={fitness:.6f} | factible={'sí' if factible else 'no'} "
                 f"| generaciones={resultado.generaciones} | {segundos:.3f} s"
             )
             detalle.append({
@@ -122,7 +151,16 @@ def ejecutar_barrido(problema: Problema, dataset: str, poblaciones: list[int],
                 "objetivo": objetivo_texto,
                 "generaciones_ejecutadas": resultado.generaciones,
                 "fitness": fitness,
+                "factible": factible,
+                "duras_total": duras_total,
                 "conflictos": resultado.conflictos,
+                "max_diario": int(viol["duras"]["max_diario"]),
+                "huecos": int(viol["blandas"]["huecos"]),
+                "consecutivas": int(viol["blandas"]["consecutivas"]),
+                "compactacion": int(viol["blandas"]["compactacion"]),
+                "distribucion": int(viol["blandas"]["distribucion"]),
+                "turno": int(viol["blandas"]["turno"]),
+                "balance": int(viol["blandas"]["balance"]),
                 "segundos": segundos,
             })
             historiales[clave].append((semilla, historial))
@@ -151,11 +189,15 @@ def _resumir(detalle: pd.DataFrame) -> pd.DataFrame:
         fila = {columna: grupo.iloc[0][columna] for columna in _COLUMNAS_GRUPO}
         fila.update({
             "corridas": len(grupo),
+            "tasa_factibles": float(np.mean(grupo["factible"].to_numpy(dtype=float))),
             "fitness_promedio": float(np.mean(mejores)),
             "fitness_desviacion": float(np.std(mejores, ddof=1)) if len(mejores) > 1 else 0.0,
             "fitness_mejor": float(np.max(mejores)),
             "fitness_peor": float(np.min(mejores)),
             "semilla_mejor": int(grupo.iloc[indice_mejor]["semilla"]),
+            "huecos_promedio": float(np.mean(grupo["huecos"].to_numpy(dtype=float))),
+            "compactacion_promedio": float(np.mean(grupo["compactacion"].to_numpy(dtype=float))),
+            "consecutivas_promedio": float(np.mean(grupo["consecutivas"].to_numpy(dtype=float))),
             "generaciones_promedio": float(np.mean(generaciones)),
             "segundos_promedio": float(np.mean(tiempos)),
         })
@@ -167,14 +209,7 @@ def _graficar_convergencia(historiales: dict, dataset: str, salida: Path) -> Non
     for numero, (clave, corridas) in enumerate(historiales.items(), start=1):
         poblacion, cruce, mutacion, max_generaciones, criterio, objetivo = clave
         fig, ax = plt.subplots(figsize=(8, 5))
-        max_puntos = max(len(historial) for _, historial in corridas)
-        promedio = [
-            float(np.mean([
-                historial[generacion]
-                for _, historial in corridas if generacion < len(historial)
-            ]))
-            for generacion in range(max_puntos)
-        ]
+        promedio = _promedio_historiales(corridas)
         for semilla, historial in corridas:
             ax.plot(
                 range(len(historial)), historial, marker=".", alpha=0.55,
@@ -223,6 +258,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tasas-mutacion", nargs="+", type=float, default=[0.2])
     parser.add_argument("--generaciones", nargs="+", type=int, default=[50])
     parser.add_argument("--semillas", nargs="+", type=int, default=[42, 43, 44])
+    parser.add_argument("--elitismo", type=int, default=None,
+                        help="Número de élites (por defecto: min(2, poblacion-1))")
+    parser.add_argument("--torneo", type=int, default=3)
+    parser.add_argument("--fraccion-heuristica", type=float, default=0.5)
     parser.add_argument(
         "--objetivos", nargs="+", type=_objetivo_argumento, default=[None],
         metavar="FITNESS|ninguno",
@@ -238,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             ruta_excel = args.excel or "Plantilla_Horarios.xlsx"
             problema = cargar_problema(ruta_excel, estricto=True)
-            dataset = f"excel:{ruta_excel}"
+            dataset = f"excel:{Path(ruta_excel).name}"
 
         print(f"Dataset de las corridas: {dataset}")
         ejecutar_barrido(
@@ -251,6 +290,9 @@ def main(argv: list[str] | None = None) -> int:
             semillas=args.semillas,
             objetivos=args.objetivos,
             salida=args.salida,
+            elitismo=args.elitismo,
+            torneo=args.torneo,
+            fraccion_heuristica=args.fraccion_heuristica,
         )
         return 0
     except (OSError, ValueError) as exc:

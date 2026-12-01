@@ -67,8 +67,9 @@ Como el profesor, el grupo y la materia de cada sesión están fijos por la hoja
 | S1 | Evitar huecos entre clases de un grupo | `slot_periodo`; los recesos no cuentan como hueco (`slot_bloque`) |
 | S2 | Repartir las horas de una materia en días distintos | `slot_dia` |
 | S3 | Si una materia tiene 2 horas en un día, que vayan seguidas | `slot_periodo`, `slot_bloque` |
-| S4 | Compactar el horario del profesor (pocos huecos y pocos días) | idem |
+| S4 | Compactar el horario del profesor (evitar huecos entre clases en un día) | `slot_periodo`, `slot_bloque` |
 | S5 | Balancear la carga diaria de cada grupo | `slot_dia` |
+| S6 | Mantener las sesiones dentro del turno del grupo (`matutino`/`vespertino`) | `slot_turno` |
 
 No se modelan aulas ni laboratorios: el Excel no los incluye.
 

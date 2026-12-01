@@ -20,6 +20,8 @@ RESTRICCIONES DURAS (se cuentan en unidades enteras; cada una pesa 1000)
                      sesión sin slot válido, o dos sesiones de la misma materia y
                      grupo encimadas en un slot, hacen perder una hora efectiva.
   max_diario         horas de una materia y grupo por encima de 2 en un mismo día.
+  actividad_fija     sesiones que se enciman sobre una actividad fija del grupo
+                     (Inglés, Valores del Ser, CAI).
 
 RESTRICCIONES BLANDAS (cada una pesa entre 1 y 10)
   huecos        periodos libres entre dos clases de un grupo el mismo día.
@@ -68,6 +70,7 @@ PESO_DURA_GRUPO = 1000
 PESO_DURA_DISPONIBILIDAD = 1000
 PESO_DURA_HORAS = 1000
 PESO_DURA_MAX_DIARIO = 1000
+PESO_DURA_FIJA = 1000
 
 PESO_BLANDA_CONSECUTIVAS = 10
 PESO_BLANDA_TURNO = 10
@@ -82,6 +85,7 @@ PESOS_DURAS = {
     "disponibilidad": PESO_DURA_DISPONIBILIDAD,
     "horas_incumplidas": PESO_DURA_HORAS,
     "max_diario": PESO_DURA_MAX_DIARIO,
+    "actividad_fija": PESO_DURA_FIJA,
 }
 PESOS_BLANDAS = {
     "huecos": PESO_BLANDA_HUECOS,
@@ -236,8 +240,9 @@ class Evaluador:
         # S3: turno del grupo.
         turno = int((valido & (self._turno_slot[idx] != self._turno_gen)).sum())
 
-        # S1: huecos de grupo (las actividades fijas ocupan su periodo).
+        # S1: huecos de grupo (las actividades fijas ocupan su periodo) y H2 (no traslape).
         g, d, per = self._grupo_gen[valido], self._dia[a[valido]], self._per[a[valido]]
+        actividad_fija = int(self._fijo[g, d, per].sum())
         ocupado = self._fijo.copy()
         ocupado[g, d, per] = True
         huecos = self._huecos(ocupado)
@@ -268,7 +273,7 @@ class Evaluador:
         return {
             "duras": {"profesor_doble": profesor, "grupo_doble": grupo,
                       "disponibilidad": disponibilidad, "horas_incumplidas": horas,
-                      "max_diario": max_diario},
+                      "max_diario": max_diario, "actividad_fija": actividad_fija},
             "blandas": {"huecos": huecos, "distribucion": distribucion, "turno": turno,
                         "compactacion": compactacion, "balance": balance,
                         "consecutivas": consecutivas},

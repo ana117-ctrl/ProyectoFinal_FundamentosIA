@@ -112,6 +112,7 @@ evaluables, generaciones ejecutadas y tiempo de optimización.
 ```bash
 python main.py --semilla 42 --poblacion 40 --generaciones 50
 python main.py --grupo "ITI 2-1"        # además imprime el horario del grupo
+python main.py --exportar horario.xlsx  # además exporta el Excel formateado y validado
 python main.py otra_plantilla.xlsx        # sin ruta usa Plantilla_Horarios.xlsx
 python -m unittest -v                     # todas las pruebas
 ```
@@ -125,20 +126,20 @@ generaciones y paro por objetivo de fitness, cada una con varias semillas. Escri
 las corridas y el resumen estadístico en CSV, y genera una gráfica de convergencia
 por configuración en PNG. Las salidas incluyen la etiqueta del dataset.
 En `resultados/` se guardan `corridas.csv`, `resumen.csv` y
-`convergencia_NNN.png`; `tabla_final.md` documenta el análisis de la tanda
-sintética actual y su recomendación provisional.
+`convergencia_NNN.png`; `tabla_final.md` documenta el análisis del barrido
+oficial sobre `Plantilla_Horarios.xlsx` y los parámetros recomendados.
 
 ```bash
-python experimentos.py --sintetico --poblaciones 8 16 --tasas-cruce 0.7 0.9 --tasas-mutacion 0.1 0.3 --generaciones 10 20 --semillas 1 2 --objetivos ninguno 0 --salida resultados
+python experimentos.py --excel Plantilla_Horarios.xlsx --poblaciones 20 35 --tasas-cruce 0.7 0.9 --tasas-mutacion 0.15 0.35 --generaciones 35 --semillas 41 42 43 --objetivos ninguno --salida resultados
+python experimentos.py --sintetico --poblaciones 8 16 --tasas-cruce 0.7 0.9 --tasas-mutacion 0.1 0.3 --generaciones 10 20 --semillas 1 2 --objetivos ninguno 0 --salida resultados_sintetico
 python -m unittest test_experimentos -v
 ```
 
 Sin `--sintetico`, el script usa `Plantilla_Horarios.xlsx` (o `--excel ruta`).
 `--objetivos ninguno` ejecuta hasta el límite de generaciones; un número añade el
-paro anticipado al alcanzar ese fitness. Los CSV incluyen los resultados por
-semilla y el resumen por configuración. `resultados/` contiene la tanda
-sintética, hecha antes de agregar las dos últimas restricciones blandas; falta
-repetir el barrido con la plantilla.
+paro anticipado al alcanzar ese fitness. También admite `--elitismo`, `--torneo`
+y `--fraccion-heuristica`. Los CSV incluyen factibilidad, violaciones duras y
+blandas por semilla y el resumen por configuración.
 
 ### Salida, validación y exportación — Liliana
 
@@ -150,6 +151,7 @@ anteriores.
 python salida.py                                                                # genera horario_generado.xlsx
 python salida.py --semillas 42 43 44 --poblacion 45 --generaciones 70           # compara semillas y exporta la mejor
 python salida.py --salida mi_horario.xlsx --separar-profesores                  # añade 1 hoja individual por profesor
+python salida.py --incluir-grafos                                               # incrusta también los grafos de datos.py
 python salida.py --solo-validar                                                 # solo muestra el reporte de validación
 python -m unittest test_salida -v                                               # pruebas del módulo
 ```
@@ -248,6 +250,7 @@ print(contar_violaciones(p, r.mejor))   # {"duras": {...}, "blandas": {...}, "no
 | Dura | Profesor fuera de su disponibilidad | `disponibilidad` | 1000 por sesión |
 | Dura | Horas semanales de la hoja Materias no cubiertas | `horas_incumplidas` | 1000 por hora |
 | Dura | Más de 2 horas de una materia a un grupo en un día | `max_diario` | 1000 por hora |
+| Dura | Sesión encimada sobre una actividad fija (Inglés, Valores, CAI) | `actividad_fija` | 1000 por sesión |
 | Blanda | 2 horas de una materia el mismo día que no van seguidas | `consecutivas` | 10 (en su peor caso) |
 | Blanda | Huecos entre clases de un grupo en un día | `huecos` | 5 (en su peor caso) |
 | Blanda | Materia concentrada en un solo día | `distribucion` | 3 (en su peor caso) |
@@ -345,7 +348,8 @@ La lista completa de atributos y funciones está en la sección 5 de [`diseno_cr
 ├── Plantilla_Horarios.xlsx  # datos que usa el programa (con datos de prueba)
 ├── Horarios EneAbr18.xlsx   # libro original, sólo como referencia
 ├── diseno_cromosoma.md      # documento de diseño
-├── resultados/              # salidas del barrido sintético
+├── resultados/              # salidas del barrido experimental sobre Plantilla_Horarios.xlsx
+├── Proyecto_Horarios_V1/    # respaldo histórico de la versión anterior (no se ejecuta)
 ├── requirements.txt
 └── README.md
 ```

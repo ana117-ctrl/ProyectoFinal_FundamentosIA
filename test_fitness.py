@@ -154,6 +154,10 @@ class TestFitness(unittest.TestCase):
         self.assertEqual(en(S(0, 0), S(1, 0))["huecos"], 0)
         self.assertEqual(en(S(0, 2), S(1, 0))["huecos"], 0)   # Inglés en medio no es hueco
         self.assertEqual(en(S(0, 3), S(1, 0))["huecos"], 1)
+        # Encimar una clase sobre la actividad fija debe contar como violación dura.
+        encima = ev.contar_violaciones(np.array([S(0, 1), S(1, 0)], dtype=np.int32))
+        self.assertEqual(encima["duras"]["actividad_fija"], 1)
+        self.assertFalse(ev.es_factible(np.array([S(0, 1), S(1, 0)], dtype=np.int32)))
 
     def test_duras_pesan_mas_que_cualquier_combinacion_de_blandas(self):
         self.assertGreaterEqual(min(PESOS_DURAS.values()), 1000)

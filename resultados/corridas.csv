@@ -1,65 +1,25 @@
-﻿dataset,semilla,poblacion,tasa_cruce,tasa_mutacion,generaciones_max,criterio_paro,objetivo,generaciones_ejecutadas,fitness,conflictos,segundos
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.1,10,generaciones,ninguno,10,0.0,0,0.048895000014454126
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.1,10,generaciones,ninguno,10,0.0,0,0.05336249998072162
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.1,10,objetivo_fitness,0,1,0.0,0,0.008674400014569983
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.1,10,objetivo_fitness,0,0,0.0,0,0.0069407999981194735
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.1,20,generaciones,ninguno,20,0.0,0,0.08286739999311976
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.1,20,generaciones,ninguno,20,0.0,0,0.08370940000168048
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.1,20,objetivo_fitness,0,1,0.0,0,0.013733200001297519
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.1,20,objetivo_fitness,0,0,0.0,0,0.007740300003206357
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.3,10,generaciones,ninguno,10,0.0,0,0.04223729998921044
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.3,10,generaciones,ninguno,10,0.0,0,0.048994399985531345
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.3,10,objetivo_fitness,0,1,0.0,0,0.011802599998190999
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.3,10,objetivo_fitness,0,0,0.0,0,0.0077043999917805195
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.3,20,generaciones,ninguno,20,0.0,0,0.09339880000334233
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.3,20,generaciones,ninguno,20,0.0,0,0.08327820000704378
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.7,0.3,20,objetivo_fitness,0,1,0.0,0,0.013005799992242828
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.7,0.3,20,objetivo_fitness,0,0,0.0,0,0.00640800001565367
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.1,10,generaciones,ninguno,10,0.0,0,0.04631639999570325
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.1,10,generaciones,ninguno,10,0.0,0,0.04555619999882765
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.1,10,objetivo_fitness,0,1,0.0,0,0.012047099997289479
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.1,10,objetivo_fitness,0,0,0.0,0,0.006856599997263402
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.1,20,generaciones,ninguno,20,0.0,0,0.07992379998904653
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.1,20,generaciones,ninguno,20,0.0,0,0.09298489999491721
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.1,20,objetivo_fitness,0,1,0.0,0,0.011324699997203425
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.1,20,objetivo_fitness,0,0,0.0,0,0.006581900001037866
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.3,10,generaciones,ninguno,10,0.0,0,0.04787639999995008
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.3,10,generaciones,ninguno,10,0.0,0,0.0466059000173118
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.3,10,objetivo_fitness,0,1,0.0,0,0.01238169998396188
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.3,10,objetivo_fitness,0,0,0.0,0,0.006821899994974956
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.3,20,generaciones,ninguno,20,0.0,0,0.0817486000014469
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.3,20,generaciones,ninguno,20,0.0,0,0.08817019997513853
-"sintetico-integracion (2 grupos, 8 sesiones)",1,8,0.9,0.3,20,objetivo_fitness,0,1,0.0,0,0.012273300002561882
-"sintetico-integracion (2 grupos, 8 sesiones)",2,8,0.9,0.3,20,objetivo_fitness,0,0,0.0,0,0.007715999992797151
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.1,10,generaciones,ninguno,10,0.0,0,0.08619040000485256
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.1,10,generaciones,ninguno,10,0.0,0,0.10714380000717938
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.1,10,objetivo_fitness,0,0,0.0,0,0.012145999993663281
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.1,10,objetivo_fitness,0,0,0.0,0,0.01150309998774901
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.1,20,generaciones,ninguno,20,0.0,0,0.18834959997911938
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.1,20,generaciones,ninguno,20,0.0,0,0.18941089999862015
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.1,20,objetivo_fitness,0,0,0.0,0,0.008314200007589534
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.1,20,objetivo_fitness,0,0,0.0,0,0.012152900017099455
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.3,10,generaciones,ninguno,10,0.0,0,0.09833000000799075
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.3,10,generaciones,ninguno,10,0.0,0,0.10838499999954365
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.3,10,objetivo_fitness,0,0,0.0,0,0.011446599994087592
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.3,10,objetivo_fitness,0,0,0.0,0,0.008533100015483797
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.3,20,generaciones,ninguno,20,0.0,0,0.184402399987448
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.3,20,generaciones,ninguno,20,0.0,0,0.19474690000060946
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.7,0.3,20,objetivo_fitness,0,0,0.0,0,0.011860800004797056
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.7,0.3,20,objetivo_fitness,0,0,0.0,0,0.012390100018819794
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.1,10,generaciones,ninguno,10,0.0,0,0.11564329999964684
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.1,10,generaciones,ninguno,10,0.0,0,0.09952550000161864
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.1,10,objetivo_fitness,0,0,0.0,0,0.010297700006049126
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.1,10,objetivo_fitness,0,0,0.0,0,0.009565999993355945
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.1,20,generaciones,ninguno,20,0.0,0,0.16738870000699535
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.1,20,generaciones,ninguno,20,0.0,0,0.19840249998378567
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.1,20,objetivo_fitness,0,0,0.0,0,0.012348799995379522
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.1,20,objetivo_fitness,0,0,0.0,0,0.011718199995812029
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.3,10,generaciones,ninguno,10,0.0,0,0.10497399998712353
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.3,10,generaciones,ninguno,10,0.0,0,0.10711420001462102
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.3,10,objetivo_fitness,0,0,0.0,0,0.011535199999343604
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.3,10,objetivo_fitness,0,0,0.0,0,0.008152900001732633
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.3,20,generaciones,ninguno,20,0.0,0,0.1953732999972999
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.3,20,generaciones,ninguno,20,0.0,0,0.1938646000053268
-"sintetico-integracion (2 grupos, 8 sesiones)",1,16,0.9,0.3,20,objetivo_fitness,0,0,0.0,0,0.012628700002096593
-"sintetico-integracion (2 grupos, 8 sesiones)",2,16,0.9,0.3,20,objetivo_fitness,0,0,0.0,0,0.012153799994848669
+﻿dataset,semilla,poblacion,tasa_cruce,tasa_mutacion,generaciones_max,criterio_paro,objetivo,generaciones_ejecutadas,fitness,factible,duras_total,conflictos,max_diario,huecos,consecutivas,compactacion,distribucion,turno,balance,segundos
+excel:Plantilla_Horarios.xlsx,41,20,0.7,0.15,35,generaciones,ninguno,35,-1001.1770247767737,False,1,1,0,2,5,103,29,7,2,6.344523600069806
+excel:Plantilla_Horarios.xlsx,42,20,0.7,0.15,35,generaciones,ninguno,35,-0.9446587728904168,True,0,0,0,3,1,121,28,8,3,7.474342100089416
+excel:Plantilla_Horarios.xlsx,43,20,0.7,0.15,35,generaciones,ninguno,35,-1.027819443183594,True,0,0,0,2,3,115,26,8,1,7.125978299882263
+excel:Plantilla_Horarios.xlsx,41,20,0.7,0.35,35,generaciones,ninguno,35,-0.9180969618156803,True,0,0,0,3,2,126,21,8,2,7.048266500001773
+excel:Plantilla_Horarios.xlsx,42,20,0.7,0.35,35,generaciones,ninguno,35,-1.0609598551431363,True,0,0,0,4,2,130,28,9,2,7.149188899900764
+excel:Plantilla_Horarios.xlsx,43,20,0.7,0.35,35,generaciones,ninguno,35,-0.879205932196688,True,0,0,0,3,1,111,25,8,2,7.2368465000763535
+excel:Plantilla_Horarios.xlsx,41,20,0.9,0.15,35,generaciones,ninguno,35,-1.152869313468648,True,0,0,0,1,5,101,28,7,2,7.520535399904475
+excel:Plantilla_Horarios.xlsx,42,20,0.9,0.15,35,generaciones,ninguno,35,-0.9561788701321928,True,0,0,0,0,2,130,25,8,2,8.273478399962187
+excel:Plantilla_Horarios.xlsx,43,20,0.9,0.15,35,generaciones,ninguno,35,-1.0208884546821255,True,0,0,0,3,2,99,28,9,3,8.766662999987602
+excel:Plantilla_Horarios.xlsx,41,20,0.9,0.35,35,generaciones,ninguno,35,-0.9242703722622371,True,0,0,0,1,2,114,23,8,3,8.023137000156567
+excel:Plantilla_Horarios.xlsx,42,20,0.9,0.35,35,generaciones,ninguno,35,-1.019434420655825,True,0,0,0,6,2,129,24,9,2,7.761866899905726
+excel:Plantilla_Horarios.xlsx,43,20,0.9,0.35,35,generaciones,ninguno,35,-1.0343223272980873,True,0,0,0,3,3,123,22,9,2,8.264748299960047
+excel:Plantilla_Horarios.xlsx,41,35,0.7,0.15,35,generaciones,ninguno,35,-0.8801462279667853,True,0,0,0,3,2,115,21,7,3,13.774493500124663
+excel:Plantilla_Horarios.xlsx,42,35,0.7,0.15,35,generaciones,ninguno,35,-0.8702906195010582,True,0,0,0,2,3,135,15,7,1,13.92335469997488
+excel:Plantilla_Horarios.xlsx,43,35,0.7,0.15,35,generaciones,ninguno,35,-0.9724251877437852,True,0,0,0,3,2,114,23,9,3,13.87801570002921
+excel:Plantilla_Horarios.xlsx,41,35,0.7,0.35,35,generaciones,ninguno,35,-0.8977972027187968,True,0,0,0,2,1,96,26,9,2,14.541415699990466
+excel:Plantilla_Horarios.xlsx,42,35,0.7,0.35,35,generaciones,ninguno,35,-0.9484766156766916,True,0,0,0,2,2,106,25,8,3,26.78746350016445
+excel:Plantilla_Horarios.xlsx,43,35,0.7,0.35,35,generaciones,ninguno,35,-1.039077398778522,True,0,0,0,2,2,129,30,8,2,28.27382060000673
+excel:Plantilla_Horarios.xlsx,41,35,0.9,0.15,35,generaciones,ninguno,35,-0.8864694675154483,True,0,0,0,2,1,114,21,10,2,31.48668530001305
+excel:Plantilla_Horarios.xlsx,42,35,0.9,0.15,35,generaciones,ninguno,35,-0.8750737007917293,True,0,0,0,3,1,108,25,8,2,30.956534400116652
+excel:Plantilla_Horarios.xlsx,43,35,0.9,0.15,35,generaciones,ninguno,35,-1.0032668929639001,True,0,0,0,1,1,124,29,10,2,30.69577099988237
+excel:Plantilla_Horarios.xlsx,41,35,0.9,0.35,35,generaciones,ninguno,35,-0.8830555555934044,True,0,0,0,2,1,108,23,9,3,31.944159500068054
+excel:Plantilla_Horarios.xlsx,42,35,0.9,0.35,35,generaciones,ninguno,35,-1.0377249249710838,True,0,0,0,3,2,150,28,8,1,32.7547611000482
+excel:Plantilla_Horarios.xlsx,43,35,0.9,0.35,35,generaciones,ninguno,35,-0.8771398164942087,True,0,0,0,0,1,126,25,8,2,35.30203050002456

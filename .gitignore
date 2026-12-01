@@ -8,6 +8,7 @@ __pycache__/
 
 # Salidas generadas
 graficos/
+horario_generado*.xlsx
 
 # Archivos temporales de Excel
 ~$*.xlsx

@@ -26,6 +26,7 @@ from io import BytesIO
 from math import ceil, comb
 from pathlib import Path
 import re
+import tempfile
 from time import perf_counter
 from typing import Any
 
@@ -40,7 +41,13 @@ from openpyxl.drawing.image import Image as XLImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from datos import MAX_HORAS_MATERIA_DIA, Problema, cargar_problema
+from datos import (
+    MAX_HORAS_MATERIA_DIA,
+    Problema,
+    cargar_problema,
+    dibujar_asignacion,
+    dibujar_disponibilidad,
+)
 from fitness import PESOS_BLANDAS, PESOS_DURAS, Evaluador
 from ga import AlgoritmoGenetico, ResultadoGA
 
@@ -561,6 +568,29 @@ def _grafica_grupos(por_grupo: list[dict[str, Any]]) -> XLImage:
     return _fig_a_imagen_excel(fig, ancho_px=740)
 
 
+def _imagen_desde_png_bytes(datos_png: bytes, ancho_px: int = 740) -> XLImage:
+    buf = BytesIO(datos_png)
+    img = XLImage(buf)
+    if img.width and img.width > ancho_px:
+        escala = ancho_px / img.width
+        img.width = int(img.width * escala)
+        img.height = int(img.height * escala)
+    return img
+
+
+def _grafos_problema_a_imagenes(problema: Problema) -> list[XLImage]:
+    """Genera las imágenes de los grafos de asignación y disponibilidad de datos.py."""
+    imagenes: list[XLImage] = []
+    with tempfile.TemporaryDirectory() as carpeta:
+        ruta_asig = str(Path(carpeta) / "grafo_asignacion.png")
+        ruta_disp = str(Path(carpeta) / "grafo_disponibilidad.png")
+        dibujar_asignacion(problema, ruta_asig)
+        dibujar_disponibilidad(problema, ruta_disp)
+        imagenes.append(_imagen_desde_png_bytes(Path(ruta_asig).read_bytes(), ancho_px=740))
+        imagenes.append(_imagen_desde_png_bytes(Path(ruta_disp).read_bytes(), ancho_px=740))
+    return imagenes
+
+
 def _grafica_profesores(por_profesor: list[dict[str, Any]]) -> XLImage:
     ordenados = sorted(por_profesor, key=lambda p: (p["huecos"], p["horas"]), reverse=True)[:15]
     ordenados.reverse()
@@ -821,6 +851,7 @@ def exportar_excel(
     metadatos: dict[str, Any] | None = None,
     separar_profesores: bool = False,
     historiales_semillas: list[tuple[str, tuple[float, ...]]] | None = None,
+    incluir_grafos: bool = False,
 ) -> Path:
     """Exporta el horario, validación independiente y gráficas a un libro Excel formateado.
 
@@ -1128,6 +1159,12 @@ def exportar_excel(
     if reporte["por_profesor"]:
         img_profs = _grafica_profesores(reporte["por_profesor"])
         ws_graf.add_image(img_profs, f"A{fila_img}")
+        fila_img += 25
+
+    if incluir_grafos:
+        for img_grafo in _grafos_problema_a_imagenes(problema):
+            ws_graf.add_image(img_grafo, f"A{fila_img}")
+            fila_img += 26
 
     # ---- 4. Hoja Horario_General -------------------------------------------
     ws_gen = wb.create_sheet(_nombre_hoja_unico("Horario_General", usados))
@@ -1433,6 +1470,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--torneo", type=int, default=3)
     parser.add_argument("--separar-profesores", action="store_true",
                         help="Crea además una hoja individual por cada profesor")
+    parser.add_argument("--incluir-grafos", action="store_true",
+                        help="Incrusta también los grafos de asignación y disponibilidad en Graficas")
     parser.add_argument("--solo-validar", action="store_true",
                         help="Ejecuta el AG y muestra el reporte de validación sin generar Excel")
     args = parser.parse_args(argv)
@@ -1485,6 +1524,7 @@ def main(argv: list[str] | None = None) -> int:
                 metadatos=metadatos,
                 separar_profesores=args.separar_profesores,
                 historiales_semillas=pack["historiales"],
+                incluir_grafos=args.incluir_grafos,
             )
             print(f"\nExcel generado en: {ruta_final}")
 
